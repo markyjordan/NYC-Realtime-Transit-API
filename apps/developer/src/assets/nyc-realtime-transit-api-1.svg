@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="994" height="131" viewBox="0 0 994 131" role="img" aria-labelledby="title">
+  <title id="title">NYC Realtime Transit API</title>
+  <rect width="994" height="131" fill="#000"/>
+  <rect y="24" width="994" height="5" fill="#fff"/>
+  <path d="M51.3 52.7L14 90M14 62V90H42" fill="none" stroke="#fff" stroke-width="12"/>
+  <text x="75" y="96" fill="#fff" font-family="Helvetica Neue, Arial, sans-serif" font-size="69" font-weight="700" letter-spacing="-2">NYC Realtime Transit</text>
+  <circle cx="793" cy="72" r="35" fill="#1456C5"/>
+  <circle cx="872" cy="72" r="35" fill="#FCCC0A"/>
+  <circle cx="951" cy="72" r="35" fill="#C74F0B"/>
+  <g fill="#fff" font-family="Helvetica Neue, Arial, sans-serif" font-size="47" font-weight="700" text-anchor="middle">
+    <text x="793" y="89">A</text>
+    <text x="872" y="89" fill="#000">P</text>
+    <text x="951" y="89">I</text>
+  </g>
+</svg>
