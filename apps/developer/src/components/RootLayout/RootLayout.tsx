@@ -1,0 +1,35 @@
+import * as stylex from '@stylexjs/stylex'
+import { Outlet, useLocation } from 'react-router'
+import { colors } from '../../styles/tokens.stylex'
+import Footer from '../Footer/Footer'
+import Header from '../Header/Header'
+
+const styles = stylex.create({
+  rootLayout: {
+    minHeight: '100dvh',
+    width: '100%',
+    backgroundColor: colors.offWhite,
+    display: 'flex',
+    flexDirection: 'column',
+  },
+  mainContent: {
+    flex: 1,
+    width: '100%',
+  },
+})
+
+export default function RootLayout() {
+  const location = useLocation()
+  const isGetStartedPage =
+    location.pathname === '/get-started' || location.pathname === '/auth'
+
+  return (
+    <div {...stylex.props(styles.rootLayout)}>
+      {!isGetStartedPage && <Header />}
+      <main {...stylex.props(styles.mainContent)}>
+        <Outlet />
+      </main>
+      {!isGetStartedPage && <Footer />}
+    </div>
+  )
+}
