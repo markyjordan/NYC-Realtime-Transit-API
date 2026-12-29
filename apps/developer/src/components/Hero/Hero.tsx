@@ -49,8 +49,8 @@ const styles = stylex.create({
     marginInline: 'auto',
   },
   logo: {
-    width: '100%',
-    maxWidth: 705,
+    width: '50vw',
+    maxWidth: 1037,
     height: 'auto',
     display: 'block',
     borderRadius: 14,
@@ -58,22 +58,6 @@ const styles = stylex.create({
     borderStyle: 'solid',
     borderColor: 'rgba(255, 255, 255, 0.1)',
     boxShadow: '0 24px 70px rgba(0, 0, 0, 0.55)',
-  },
-  subtitle: {
-    fontSize: {
-      default: '1.1rem',
-      '@media (max-width: 768px)': '1rem',
-      '@media (max-width: 480px)': '0.95rem',
-    },
-    color: 'rgba(255, 255, 255, 0.82)',
-    marginTop: {
-      default: '1.75rem',
-      '@media (max-width: 768px)': '1.35rem',
-    },
-    lineHeight: 1.65,
-    maxWidth: 560,
-    marginLeft: 'auto',
-    marginRight: 'auto',
   },
   scrollIndicator: {
     position: 'absolute',
@@ -139,10 +123,6 @@ export default function Hero() {
             height={173}
             {...stylex.props(styles.logo)}
           />
-          <p {...stylex.props(styles.subtitle)}>
-            A developer-friendly REST API for New York City subway, bus, and rail data. Clean
-            endpoints, clear responses, and a simple way to start building.
-          </p>
         </div>
       </div>
       <button
