@@ -1,3 +1,4 @@
+import { ClerkProvider } from '@clerk/react'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { createBrowserRouter, Navigate } from 'react-router'
@@ -8,6 +9,7 @@ import ErrorPage from './routes/Error/Error'
 import Documentation from './routes/Documentation/Documentation'
 import GetStarted from './routes/GetStarted/GetStarted'
 import Home from './routes/Home/Home'
+import SSOCallback from './routes/SSOCallback/SSOCallback'
 
 const router = createBrowserRouter([
   {
@@ -26,6 +28,10 @@ const router = createBrowserRouter([
       {
         path: 'get-started',
         Component: GetStarted,
+      },
+      {
+        path: 'sso-callback',
+        Component: SSOCallback,
       },
       {
         path: 'auth',
@@ -47,6 +53,8 @@ if (!rootElement) {
 
 createRoot(rootElement).render(
   <StrictMode>
-    <RouterProvider router={router} />
+    <ClerkProvider>
+      <RouterProvider router={router} />
+    </ClerkProvider>
   </StrictMode>,
 )

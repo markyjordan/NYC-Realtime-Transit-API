@@ -1,3 +1,4 @@
+import { useClerk, useSignIn } from '@clerk/react'
 import * as stylex from '@stylexjs/stylex'
 import { useState } from 'react'
 import type { FormEvent } from 'react'
@@ -14,6 +15,20 @@ type AuthFormData = {
   email: string
   password: string
 }
+
+type OAuthStrategy = 'oauth_google' | 'oauth_github' | 'oauth_x'
+
+type OAuthProvider = {
+  strategy: OAuthStrategy
+  label: string
+  logoSrc: string
+}
+
+const OAUTH_PROVIDERS: OAuthProvider[] = [
+  { strategy: 'oauth_google', label: 'Google', logoSrc: '/oauth/google.svg' },
+  { strategy: 'oauth_github', label: 'GitHub', logoSrc: '/oauth/github.svg' },
+  { strategy: 'oauth_x', label: 'X', logoSrc: '/oauth/x.svg' },
+]
 
 const EMPTY_FORM: AuthFormData = {
   firstName: '',
@@ -71,15 +86,15 @@ function InfoCard() {
           <div {...stylex.props(styles.devMessage)}>
             <h3 {...stylex.props(styles.devMessageTitle)}>Developer preview</h3>
             <p {...stylex.props(styles.devMessageText)}>
-              Authentication is not connected to a backend yet. Use the email form to preview the
-              account flow.
+              OAuth sign-in is connected through Clerk. Use the email form to preview the account
+              flow.
             </p>
             <ol {...stylex.props(styles.devMessageList)}>
               <li {...stylex.props(styles.devMessageListItem)}>
-                Create an account or sign in with email below.
+                Continue with Google, GitHub, or X, or use email below.
               </li>
               <li {...stylex.props(styles.devMessageListItem)}>
-                OAuth providers stay disabled until configured.
+                OAuth providers are managed in the Clerk dashboard.
               </li>
               <li {...stylex.props(styles.devMessageListItem)}>
                 Connect your backend when you are ready to issue live{' '}
@@ -95,10 +110,13 @@ function InfoCard() {
 
 export default function GetStarted() {
   const navigate = useNavigate()
+  const clerk = useClerk()
+  const { signIn } = useSignIn()
   const [mode, setMode] = useState<AuthMode>('sign-up')
   const [showEmailForm, setShowEmailForm] = useState(false)
   const [formData, setFormData] = useState<AuthFormData>(EMPTY_FORM)
   const [error, setError] = useState('')
+  const [pendingOAuth, setPendingOAuth] = useState<OAuthStrategy | null>(null)
 
   const handleToggleMode = () => {
     setMode((prevMode) => (prevMode === 'sign-up' ? 'sign-in' : 'sign-up'))
@@ -123,8 +141,33 @@ export default function GetStarted() {
     setError('')
   }
 
-  const handleOAuth = () => {
-    // OAuth is disabled until authentication is configured.
+  const handleOAuth = async (strategy: OAuthStrategy) => {
+    if (!clerk.loaded || pendingOAuth) {
+      return
+    }
+
+    setPendingOAuth(strategy)
+    setError('')
+
+    try {
+      const { error: ssoError } = await signIn.sso({
+        strategy,
+        redirectUrl: '/',
+        redirectCallbackUrl: '/sso-callback',
+      })
+
+      if (ssoError) {
+        setError(ssoError.message)
+        setPendingOAuth(null)
+      }
+    } catch (oauthError) {
+      setError(
+        oauthError instanceof Error
+          ? oauthError.message
+          : 'Unable to start sign-in. Please try again.',
+      )
+      setPendingOAuth(null)
+    }
   }
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -171,49 +214,38 @@ export default function GetStarted() {
                       </div>
                     ) : null}
                     <div {...stylex.props(styles.oauthButtons)}>
-                      <button
-                        type="button"
-                        {...stylex.props(styles.oauthButton, styles.oauthButtonDisabled)}
-                        onClick={handleOAuth}
-                        disabled
-                      >
-                        <span {...stylex.props(styles.oauthLogoContainer)}>
-                          <img
-                            src="/oauth/google.svg"
-                            alt=""
-                            {...stylex.props(styles.oauthLogo)}
-                          />
-                        </span>
-                        Continue with Google
-                      </button>
-                      <button
-                        type="button"
-                        {...stylex.props(styles.oauthButton, styles.oauthButtonDisabled)}
-                        onClick={handleOAuth}
-                        disabled
-                      >
-                        <span {...stylex.props(styles.oauthLogoContainer)}>
-                          <img
-                            src="/oauth/github.svg"
-                            alt=""
-                            {...stylex.props(styles.oauthLogo)}
-                          />
-                        </span>
-                        Continue with GitHub
-                      </button>
-                      <button
-                        type="button"
-                        {...stylex.props(styles.oauthButton, styles.oauthButtonDisabled)}
-                        onClick={handleOAuth}
-                        disabled
-                      >
-                        <span {...stylex.props(styles.oauthLogoContainer)}>
-                          <img src="/oauth/x.svg" alt="" {...stylex.props(styles.oauthLogo)} />
-                        </span>
-                        Continue with X
-                      </button>
+                      {OAUTH_PROVIDERS.map((provider) => {
+                        const isDisabled = !clerk.loaded || pendingOAuth !== null
+                        const isPending = pendingOAuth === provider.strategy
+
+                        return (
+                          <button
+                            key={provider.strategy}
+                            type="button"
+                            {...stylex.props(
+                              styles.oauthButton,
+                              styles.oauthButtonHoverable,
+                              isDisabled && styles.oauthButtonDisabled,
+                            )}
+                            onClick={() => handleOAuth(provider.strategy)}
+                            disabled={isDisabled}
+                            aria-busy={isPending}
+                          >
+                            <span {...stylex.props(styles.oauthLogoContainer)}>
+                              <img
+                                src={provider.logoSrc}
+                                alt=""
+                                {...stylex.props(styles.oauthLogo)}
+                              />
+                            </span>
+                            {isPending
+                              ? `Redirecting to ${provider.label}…`
+                              : `Continue with ${provider.label}`}
+                          </button>
+                        )
+                      })}
                       <p {...stylex.props(styles.oauthHint)}>
-                        Social sign-in is disabled in local dev. Use email below to continue.
+                        You&apos;ll be redirected to the provider to finish signing in.
                       </p>
                     </div>
                     <div {...stylex.props(styles.divider)}>
