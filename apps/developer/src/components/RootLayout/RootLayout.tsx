@@ -21,7 +21,9 @@ const styles = stylex.create({
 export default function RootLayout() {
   const location = useLocation()
   const isGetStartedPage =
-    location.pathname === '/get-started' || location.pathname === '/auth'
+    location.pathname === '/get-started' ||
+    location.pathname === '/auth' ||
+    location.pathname === '/sso-callback'
 
   return (
     <div {...stylex.props(styles.rootLayout)}>
