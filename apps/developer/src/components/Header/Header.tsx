@@ -2,6 +2,7 @@ import * as stylex from '@stylexjs/stylex'
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import homeIcon from '../../assets/nyc-realtime-transit-home-icon.svg'
+import { useAccountLabel } from '../../hooks/useAccountLabel'
 import { colors } from '../../styles/tokens.stylex'
 import Icon from '../Icon/Icon'
 
@@ -106,6 +107,8 @@ const styles = stylex.create({
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
+    maxWidth: 240,
+    minWidth: 0,
     backgroundColor: colors.black,
     color: 'white',
     fontWeight: 600,
@@ -119,6 +122,11 @@ const styles = stylex.create({
     ':active': {
       transform: 'scale(0.97)',
     },
+  },
+  getStartedLabel: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
   },
   getStartedHoverable: {
     '@media (hover: hover) and (pointer: fine)': {
@@ -219,6 +227,7 @@ const styles = stylex.create({
 
 export default function Header() {
   const location = useLocation()
+  const accountLabel = useAccountLabel()
   const [menuOpen, setMenuOpen] = useState(false)
 
   const isActive = (path: string) => location.pathname === path
@@ -268,13 +277,14 @@ export default function Header() {
         <div {...stylex.props(styles.navRight)}>
           <Link
             to="/get-started"
+            title={accountLabel}
             {...stylex.props(
               styles.getStarted,
               styles.getStartedHoverable,
               isActive('/get-started') && styles.navLinkActive,
             )}
           >
-            Get Started
+            <span {...stylex.props(styles.getStartedLabel)}>{accountLabel}</span>
           </Link>
         </div>
 
@@ -315,8 +325,13 @@ export default function Header() {
           >
             About
           </Link>
-          <Link to="/get-started" onClick={closeMenu} {...stylex.props(styles.mobileGetStarted)}>
-            Get Started
+          <Link
+            to="/get-started"
+            title={accountLabel}
+            onClick={closeMenu}
+            {...stylex.props(styles.mobileGetStarted)}
+          >
+            <span {...stylex.props(styles.getStartedLabel)}>{accountLabel}</span>
           </Link>
         </div>
       ) : null}

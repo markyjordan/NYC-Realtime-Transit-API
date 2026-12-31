@@ -1,6 +1,7 @@
 import * as stylex from '@stylexjs/stylex'
 import { Link } from 'react-router'
 import Hero from '../../components/Hero/Hero'
+import { useAccountLabel } from '../../hooks/useAccountLabel'
 import { colors } from '../../styles/tokens.stylex'
 
 const styles = stylex.create({
@@ -171,6 +172,8 @@ const styles = stylex.create({
     display: 'inline-flex',
     alignItems: 'center',
     justifyContent: 'center',
+    maxWidth: '100%',
+    minWidth: 0,
     backgroundColor: colors.black,
     color: 'white',
     fontWeight: 600,
@@ -186,6 +189,11 @@ const styles = stylex.create({
       transform: 'scale(0.97)',
     },
   },
+  ctaLabel: {
+    overflow: 'hidden',
+    textOverflow: 'ellipsis',
+    whiteSpace: 'nowrap',
+  },
   ctaButtonHoverable: {
     '@media (hover: hover) and (pointer: fine)': {
       backgroundColor: {
@@ -197,6 +205,8 @@ const styles = stylex.create({
 })
 
 export default function Home() {
+  const accountLabel = useAccountLabel()
+
   return (
     <div {...stylex.props(styles.homePage)}>
       <Hero />
@@ -263,8 +273,12 @@ export default function Home() {
               </div>
             </div>
             <div {...stylex.props(styles.ctaRow)}>
-              <Link to="/get-started" {...stylex.props(styles.ctaButton, styles.ctaButtonHoverable)}>
-                Get Started
+              <Link
+                to="/get-started"
+                title={accountLabel}
+                {...stylex.props(styles.ctaButton, styles.ctaButtonHoverable)}
+              >
+                <span {...stylex.props(styles.ctaLabel)}>{accountLabel}</span>
               </Link>
             </div>
           </div>
