@@ -6,6 +6,7 @@ import { RouterProvider } from 'react-router/dom'
 import RootLayout from './components/RootLayout/RootLayout'
 import './index.css'
 import ErrorPage from './routes/Error/Error'
+import Dashboard from './routes/Dashboard/Dashboard'
 import Documentation from './routes/Documentation/Documentation'
 import GetStarted from './routes/GetStarted/GetStarted'
 import Home from './routes/Home/Home'
@@ -28,6 +29,10 @@ const router = createBrowserRouter([
       {
         path: 'get-started',
         Component: GetStarted,
+      },
+      {
+        path: 'dashboard',
+        Component: Dashboard,
       },
       {
         path: 'sso-callback',
