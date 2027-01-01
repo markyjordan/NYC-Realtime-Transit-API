@@ -1,4 +1,5 @@
 import { useUser } from '@clerk/react'
+import { normalizeName } from './useNormalizeUserName'
 
 type ClerkUser = ReturnType<typeof useUser>['user']
 
@@ -7,7 +8,7 @@ export function getAccountLabel(user: ClerkUser, fallback = 'Get Started') {
     return fallback
   }
 
-  const firstName = user.firstName?.trim()
+  const firstName = normalizeName(user.firstName)
 
   return firstName || user.primaryEmailAddress?.emailAddress || fallback
 }
