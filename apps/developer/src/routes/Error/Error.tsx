@@ -1,6 +1,6 @@
 import * as stylex from '@stylexjs/stylex'
 import { Link, useRouteError } from 'react-router'
-import homeIcon from '../../assets/nyc-realtime-transit-home-icon.svg'
+import errorIcon from '../../assets/404-error-icon.svg'
 import { colors } from '../../styles/tokens.stylex'
 
 const styles = stylex.create({
@@ -161,7 +161,7 @@ export default function ErrorPage({ notFound = false }: ErrorPageProps) {
     <div {...stylex.props(styles.errorPage)}>
       <div {...stylex.props(styles.errorContent)}>
         <Link to="/" {...stylex.props(styles.logoLink)} aria-label="NYC Realtime Transit API home">
-          <img src={homeIcon} alt="" {...stylex.props(styles.logo)} />
+          <img src={errorIcon} alt="" {...stylex.props(styles.logo)} />
         </Link>
         <div {...stylex.props(styles.card)}>
           <h1 {...stylex.props(styles.errorTitle)}>
