@@ -154,7 +154,7 @@ type ErrorPageProps = {
 export default function ErrorPage({ notFound = false }: ErrorPageProps) {
   const error = useRouteError()
   const message = notFound
-    ? 'The page you are looking for does not exist yet.'
+    ? 'The page you are looking for does not exist.'
     : getErrorMessage(error)
 
   return (
