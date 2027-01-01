@@ -2,8 +2,8 @@ import * as stylex from '@stylexjs/stylex'
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import homeIcon from '../../assets/nyc-realtime-transit-home-icon.svg'
-import { useAccountLabel } from '../../hooks/useAccountLabel'
 import { colors } from '../../styles/tokens.stylex'
+import AccountMenu from '../AccountMenu/AccountMenu'
 import Icon from '../Icon/Icon'
 
 const styles = stylex.create({
@@ -54,6 +54,7 @@ const styles = stylex.create({
     },
     alignItems: 'center',
     justifyContent: 'flex-end',
+    height: '100%',
     gap: '0.5rem',
   },
   logoLink: {
@@ -100,39 +101,6 @@ const styles = stylex.create({
       backgroundColor: {
         default: colors.subwayBlueSoft,
         ':hover': colors.subwayBlueSoft,
-      },
-    },
-  },
-  getStarted: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    maxWidth: 240,
-    minWidth: 0,
-    backgroundColor: colors.black,
-    color: 'white',
-    fontWeight: 600,
-    fontSize: '0.95rem',
-    lineHeight: 1.4,
-    paddingBlock: '0.5rem',
-    paddingInline: '1.1rem',
-    borderRadius: 999,
-    transition: 'background-color 150ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1)',
-    transform: 'scale(1)',
-    ':active': {
-      transform: 'scale(0.97)',
-    },
-  },
-  getStartedLabel: {
-    overflow: 'hidden',
-    textOverflow: 'ellipsis',
-    whiteSpace: 'nowrap',
-  },
-  getStartedHoverable: {
-    '@media (hover: hover) and (pointer: fine)': {
-      backgroundColor: {
-        default: colors.black,
-        ':hover': colors.subwayBlue,
       },
     },
   },
@@ -205,29 +173,10 @@ const styles = stylex.create({
     fontWeight: 600,
     backgroundColor: colors.subwayBlueSoft,
   },
-  mobileGetStarted: {
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: '0.5rem',
-    backgroundColor: colors.black,
-    color: 'white',
-    fontWeight: 600,
-    fontSize: '1rem',
-    paddingBlock: '0.75rem',
-    paddingInline: '1rem',
-    borderRadius: 999,
-    transform: 'scale(1)',
-    transition: 'transform 140ms cubic-bezier(0.23, 1, 0.32, 1)',
-    ':active': {
-      transform: 'scale(0.97)',
-    },
-  },
 })
 
 export default function Header() {
   const location = useLocation()
-  const accountLabel = useAccountLabel()
   const [menuOpen, setMenuOpen] = useState(false)
 
   const isActive = (path: string) => location.pathname === path
@@ -275,17 +224,7 @@ export default function Header() {
         </div>
 
         <div {...stylex.props(styles.navRight)}>
-          <Link
-            to="/get-started"
-            title={accountLabel}
-            {...stylex.props(
-              styles.getStarted,
-              styles.getStartedHoverable,
-              isActive('/get-started') && styles.navLinkActive,
-            )}
-          >
-            <span {...stylex.props(styles.getStartedLabel)}>{accountLabel}</span>
-          </Link>
+          <AccountMenu />
         </div>
 
         <button
@@ -325,14 +264,7 @@ export default function Header() {
           >
             About
           </Link>
-          <Link
-            to="/get-started"
-            title={accountLabel}
-            onClick={closeMenu}
-            {...stylex.props(styles.mobileGetStarted)}
-          >
-            <span {...stylex.props(styles.getStartedLabel)}>{accountLabel}</span>
-          </Link>
+          <AccountMenu variant="mobile" onNavigate={closeMenu} />
         </div>
       ) : null}
     </header>
