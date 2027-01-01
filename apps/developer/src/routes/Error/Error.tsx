@@ -165,7 +165,7 @@ export default function ErrorPage({ notFound = false }: ErrorPageProps) {
         </Link>
         <div {...stylex.props(styles.card)}>
           <h1 {...stylex.props(styles.errorTitle)}>
-            {notFound ? 'Page not found' : 'Oops! Something went wrong'}
+            {notFound ? '404: page not found' : 'Oops! Something went wrong'}
           </h1>
           <p {...stylex.props(styles.errorMessage)}>{message}</p>
           <div {...stylex.props(styles.actions)}>
