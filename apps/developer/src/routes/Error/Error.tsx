@@ -1,6 +1,6 @@
 import * as stylex from '@stylexjs/stylex'
 import { Link, useRouteError } from 'react-router'
-import homeIcon from '../../assets/nyc-realtime-transit-home-icon.svg'
+import errorIcon from '../../assets/404-error-icon.svg'
 import { colors } from '../../styles/tokens.stylex'
 
 const styles = stylex.create({
@@ -154,18 +154,18 @@ type ErrorPageProps = {
 export default function ErrorPage({ notFound = false }: ErrorPageProps) {
   const error = useRouteError()
   const message = notFound
-    ? 'The page you are looking for does not exist yet.'
+    ? 'The page you are looking for does not exist.'
     : getErrorMessage(error)
 
   return (
     <div {...stylex.props(styles.errorPage)}>
       <div {...stylex.props(styles.errorContent)}>
         <Link to="/" {...stylex.props(styles.logoLink)} aria-label="NYC Realtime Transit API home">
-          <img src={homeIcon} alt="" {...stylex.props(styles.logo)} />
+          <img src={errorIcon} alt="" {...stylex.props(styles.logo)} />
         </Link>
         <div {...stylex.props(styles.card)}>
           <h1 {...stylex.props(styles.errorTitle)}>
-            {notFound ? 'Page not found' : 'Oops! Something went wrong'}
+            {notFound ? '404: page not found' : 'Oops! Something went wrong'}
           </h1>
           <p {...stylex.props(styles.errorMessage)}>{message}</p>
           <div {...stylex.props(styles.actions)}>
