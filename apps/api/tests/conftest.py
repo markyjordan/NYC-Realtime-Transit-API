@@ -6,6 +6,7 @@ import boto3
 import pytest
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
+from fakeredis.aioredis import FakeRedis
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
@@ -14,6 +15,15 @@ DEFAULT_S3_ENDPOINT = "http://localhost:9000"
 DEFAULT_S3_BUCKET = "nyc-transit-test"
 
 _REDIS_HINT = "start the backing services with `docker compose up -d redis`"
+
+
+@pytest.fixture
+async def fake_redis() -> AsyncIterator[FakeRedis]:
+    client = FakeRedis(decode_responses=True)
+    try:
+        yield client
+    finally:
+        await client.aclose()
 
 
 @pytest.fixture
