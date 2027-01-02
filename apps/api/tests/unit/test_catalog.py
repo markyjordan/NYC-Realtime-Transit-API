@@ -1,6 +1,6 @@
 import pytest
 
-from api.modules.ingestion.catalog import (
+from api.modules.ingestion.poller import (
     FEEDS,
     ApiKeyKind,
     DecoderKind,

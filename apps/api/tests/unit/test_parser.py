@@ -5,9 +5,9 @@ from pathlib import Path
 import pytest
 from google.transit import gtfs_realtime_pb2 as rt
 
-from api.modules.ingestion.catalog import DecoderKind, FeedGroup, FeedSpec, require_feed
 from api.modules.ingestion.gtfs_static import RouteInfo, StaticIndex, StopInfo, TripInfo
 from api.modules.ingestion.parser import FeedDecodeError, parse
+from api.modules.ingestion.poller import DecoderKind, FeedGroup, FeedSpec, require_feed
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 

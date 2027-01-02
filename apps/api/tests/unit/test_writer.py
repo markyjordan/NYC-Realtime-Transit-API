@@ -6,10 +6,13 @@ from collections.abc import Callable
 import pytest
 from redis.asyncio import Redis
 
-from api.modules.ingestion.catalog import require_feed
-from api.modules.ingestion.lease import lease_key
 from api.modules.ingestion.parser import FeedDecodeError, ParsedSnapshot
-from api.modules.ingestion.poller import FetchQueue, FetchResult
+from api.modules.ingestion.poller import (
+    FetchQueue,
+    FetchResult,
+    lease_key,
+    require_feed,
+)
 from api.modules.ingestion.writer import (
     STREAM_KEY,
     PublishItem,

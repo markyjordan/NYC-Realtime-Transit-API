@@ -9,9 +9,8 @@ from enum import StrEnum
 from redis.asyncio import Redis
 
 from api.modules.ingestion.archive import RawArchive
-from api.modules.ingestion.lease import lease_key
 from api.modules.ingestion.parser import FeedDecodeError, ParsedSnapshot
-from api.modules.ingestion.poller import FetchQueue, FetchResult
+from api.modules.ingestion.poller import FetchQueue, FetchResult, lease_key
 
 logger = logging.getLogger(__name__)
 

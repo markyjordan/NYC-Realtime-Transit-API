@@ -7,8 +7,8 @@ from typing import Any
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2 as rt
 
-from api.modules.ingestion.catalog import DecoderKind, FeedSpec
 from api.modules.ingestion.gtfs_static import RouteInfo, StaticIndex, StopInfo, TripInfo
+from api.modules.ingestion.poller import DecoderKind, FeedSpec
 
 SCHEMA_VERSION = 1
 

@@ -6,7 +6,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
-from api.modules.ingestion.catalog import DecoderKind, FeedSpec
+from api.modules.ingestion.poller import DecoderKind, FeedSpec
 
 logger = logging.getLogger(__name__)
 
