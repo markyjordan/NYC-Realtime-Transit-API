@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import zipfile
@@ -5,9 +6,32 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 
+import httpx
+
+_STATIC_BASE = "https://rrgtfsfeeds.s3.amazonaws.com"
+
 
 class StaticGtfsError(ValueError):
     """Raised when a static GTFS archive cannot be read or is incomplete."""
+
+
+@dataclass(frozen=True, slots=True)
+class StaticSource:
+    id: str
+    url: str
+
+
+STATIC_SOURCES: tuple[StaticSource, ...] = (
+    StaticSource(id="subway", url=f"{_STATIC_BASE}/gtfs_supplemented.zip"),
+    StaticSource(id="lirr", url=f"{_STATIC_BASE}/gtfslirr.zip"),
+    StaticSource(id="metro-north", url=f"{_STATIC_BASE}/gtfsmnr.zip"),
+    StaticSource(id="bus-bronx", url=f"{_STATIC_BASE}/gtfs_bx.zip"),
+    StaticSource(id="bus-brooklyn", url=f"{_STATIC_BASE}/gtfs_b.zip"),
+    StaticSource(id="bus-manhattan", url=f"{_STATIC_BASE}/gtfs_m.zip"),
+    StaticSource(id="bus-queens", url=f"{_STATIC_BASE}/gtfs_q.zip"),
+    StaticSource(id="bus-staten-island", url=f"{_STATIC_BASE}/gtfs_si.zip"),
+    StaticSource(id="bus-mta", url=f"{_STATIC_BASE}/gtfs_busco.zip"),
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,3 +186,29 @@ def build_index(archives: Sequence[bytes]) -> StaticIndex:
         trips=MappingProxyType(trips),
         stops=MappingProxyType(stops),
     )
+
+
+class StaticScheduleStore:
+    """Holds the latest merged static index and swaps it only after a full refresh."""
+
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        sources: Sequence[StaticSource] = STATIC_SOURCES,
+    ) -> None:
+        self._client = client
+        self._sources = tuple(sources)
+        self._index: StaticIndex | None = None
+
+    @property
+    def index(self) -> StaticIndex | None:
+        return self._index
+
+    async def refresh(self) -> None:
+        payloads = await asyncio.gather(*(self._download(source) for source in self._sources))
+        self._index = build_index(payloads)
+
+    async def _download(self, source: StaticSource) -> bytes:
+        response = await self._client.get(source.url)
+        response.raise_for_status()
+        return response.content
