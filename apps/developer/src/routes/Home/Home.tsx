@@ -1,6 +1,7 @@
 import * as stylex from '@stylexjs/stylex'
-import AccountMenu from '../../components/AccountMenu/AccountMenu'
+import { Link } from 'react-router'
 import Hero from '../../components/Hero/Hero'
+import { GET_STARTED_ITEM_ID } from '../../data/documentation'
 import { colors } from '../../styles/tokens.stylex'
 
 const styles = stylex.create({
@@ -167,6 +168,35 @@ const styles = stylex.create({
     justifyContent: 'center',
     marginTop: '2.5rem',
   },
+  ctaButton: {
+    display: 'inline-flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.black,
+    color: 'white',
+    fontWeight: 600,
+    fontSize: '1rem',
+    lineHeight: 1.3,
+    paddingBlock: '0.8rem',
+    paddingInline: '1.75rem',
+    borderRadius: 999,
+    textDecoration: 'none',
+    cursor: 'pointer',
+    transform: 'scale(1)',
+    transition:
+      'background-color 150ms ease, transform 140ms cubic-bezier(0.23, 1, 0.32, 1)',
+    ':active': {
+      transform: 'scale(0.97)',
+    },
+  },
+  ctaButtonHoverable: {
+    '@media (hover: hover) and (pointer: fine)': {
+      backgroundColor: {
+        default: colors.black,
+        ':hover': colors.subwayBlue,
+      },
+    },
+  },
 })
 
 export default function Home() {
@@ -236,7 +266,12 @@ export default function Home() {
               </div>
             </div>
             <div {...stylex.props(styles.ctaRow)}>
-              <AccountMenu variant="cta" />
+              <Link
+                to={`/documentation?endpoint=${GET_STARTED_ITEM_ID}`}
+                {...stylex.props(styles.ctaButton, styles.ctaButtonHoverable)}
+              >
+                Get Started
+              </Link>
             </div>
           </div>
         </section>
