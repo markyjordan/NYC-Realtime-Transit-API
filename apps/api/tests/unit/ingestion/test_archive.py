@@ -3,7 +3,7 @@ import json
 
 import pytest
 from botocore.exceptions import ClientError
-from redis.asyncio import Redis
+from fakeredis.aioredis import FakeRedis
 
 from api.modules.ingestion.parser import ParsedSnapshot
 from api.modules.ingestion.poller import (
@@ -147,14 +147,14 @@ async def wait_for(predicate: object, *, timeout: float = 2.0) -> None:
 
 
 async def test_writer_archives_only_published_snapshots_after_publishing(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
 ) -> None:
     feed = require_feed("subway-gtfs")
     fake = FakeS3()
     archive = make_archive(fake)
-    await redis_client.set(lease_key(feed.id), "tok")
+    await fake_redis.set(lease_key(feed.id), "tok")
     queue = FetchQueue()
-    writer = Writer(redis_client, clock=lambda: CLOCK, archive=archive)
+    writer = Writer(fake_redis, clock=lambda: CLOCK, archive=archive)
     payload = b"raw-protobuf"
 
     def prepare(result: FetchResult) -> PublishItem:
@@ -175,7 +175,7 @@ async def test_writer_archives_only_published_snapshots_after_publishing(
         )
 
         async def one_event() -> bool:
-            return await redis_client.xlen(STREAM_KEY) == 1
+            return await fake_redis.xlen(STREAM_KEY) == 1
 
         await wait_for(one_event)
         await writer.flush_archives()
@@ -186,20 +186,20 @@ async def test_writer_archives_only_published_snapshots_after_publishing(
 
     key = "raw/test/subway-gtfs/100.pb"
     assert fake.objects == {key: (payload, "application/x-protobuf")}
-    _, fields = (await redis_client.xrange(STREAM_KEY))[0]
+    _, fields = (await fake_redis.xrange(STREAM_KEY))[0]
     assert json.loads(fields["event"])["rawKey"] == key
-    assert await redis_client.get("snap:subway-gtfs") is not None
+    assert await fake_redis.get("snap:subway-gtfs") is not None
 
 
 async def test_archive_failure_leaves_publish_and_event_intact(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
 ) -> None:
     feed = require_feed("subway-gtfs")
     fake = FakeS3(fail_times=10)
     archive = make_archive(fake)
-    await redis_client.set(lease_key(feed.id), "tok")
+    await fake_redis.set(lease_key(feed.id), "tok")
     queue = FetchQueue()
-    writer = Writer(redis_client, clock=lambda: CLOCK, archive=archive)
+    writer = Writer(fake_redis, clock=lambda: CLOCK, archive=archive)
 
     def prepare(result: FetchResult) -> PublishItem:
         return PublishItem(
@@ -217,7 +217,7 @@ async def test_archive_failure_leaves_publish_and_event_intact(
         )
 
         async def one_event() -> bool:
-            return await redis_client.xlen(STREAM_KEY) == 1
+            return await fake_redis.xlen(STREAM_KEY) == 1
 
         await wait_for(one_event)
         await writer.flush_archives()
@@ -228,15 +228,15 @@ async def test_archive_failure_leaves_publish_and_event_intact(
 
     assert len(fake.calls) == 3
     assert fake.objects == {}
-    assert await redis_client.get("snap:subway-gtfs") is not None
-    assert await redis_client.xlen(STREAM_KEY) == 1
+    assert await fake_redis.get("snap:subway-gtfs") is not None
+    assert await fake_redis.xlen(STREAM_KEY) == 1
 
 
-async def test_stale_snapshot_is_never_archived(redis_client: Redis) -> None:
+async def test_stale_snapshot_is_never_archived(fake_redis: FakeRedis) -> None:
     feed = require_feed("subway-gtfs")
     fake = FakeS3()
     archive = make_archive(fake)
-    await redis_client.set(lease_key(feed.id), "tok")
+    await fake_redis.set(lease_key(feed.id), "tok")
     queue = FetchQueue()
 
     def prepare(result: FetchResult) -> PublishItem:
@@ -249,7 +249,7 @@ async def test_stale_snapshot_is_never_archived(redis_client: Redis) -> None:
             raw_payload=result.payload,
         )
 
-    writer = Writer(redis_client, clock=lambda: CLOCK, archive=archive)
+    writer = Writer(fake_redis, clock=lambda: CLOCK, archive=archive)
     task = asyncio.create_task(writer.run(queue, prepare))
     try:
         queue.put_nowait(
@@ -257,7 +257,7 @@ async def test_stale_snapshot_is_never_archived(redis_client: Redis) -> None:
         )
 
         async def one_event() -> bool:
-            return await redis_client.xlen(STREAM_KEY) == 1
+            return await fake_redis.xlen(STREAM_KEY) == 1
 
         await wait_for(one_event)
 

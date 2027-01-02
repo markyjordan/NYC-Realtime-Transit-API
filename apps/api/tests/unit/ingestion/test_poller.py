@@ -3,7 +3,7 @@ from collections.abc import Awaitable, Callable
 
 import httpx
 import pytest
-from redis.asyncio import Redis
+from fakeredis.aioredis import FakeRedis
 
 from api.core.config import Settings
 from api.modules.ingestion.poller import (
@@ -177,7 +177,7 @@ def fake_sleeper(clock: FakeClock) -> Callable[[float], Awaitable[None]]:
 
 
 def make_poller(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
     clock: FakeClock,
     handler: Callable[[httpx.Request], httpx.Response],
     *,
@@ -198,7 +198,7 @@ def make_poller(
     client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     return Poller(
         client=client,
-        redis=redis_client,
+        redis=fake_redis,
         settings=settings,
         feeds=feeds or [require_feed("subway-gtfs")],
         lease_ttl_seconds=lease_ttl,
@@ -214,7 +214,7 @@ async def next_result(poller: Poller) -> FetchResult:
 
 
 async def test_poller_fetches_with_the_right_key_and_holds_a_lease(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
 ) -> None:
     seen: list[httpx.Request] = []
 
@@ -224,7 +224,7 @@ async def test_poller_fetches_with_the_right_key_and_holds_a_lease(
 
     clock = FakeClock()
     poller = make_poller(
-        redis_client,
+        fake_redis,
         clock,
         handler,
         feeds=[require_feed("subway-gtfs"), require_feed("bus-trip-updates")],
@@ -257,12 +257,12 @@ async def test_poller_fetches_with_the_right_key_and_holds_a_lease(
     assert "x-api-key" not in bus_request.headers
     assert subway_request.extensions["timeout"]["read"] == 5.0
 
-    assert await redis_client.get(lease_key("subway-gtfs")) is None
-    assert await redis_client.get(lease_key("bus-trip-updates")) is None
+    assert await fake_redis.get(lease_key("subway-gtfs")) is None
+    assert await fake_redis.get(lease_key("bus-trip-updates")) is None
 
 
 async def test_poller_respects_cadence_and_jitter_without_overlap(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
 ) -> None:
     request_times: list[float] = []
     clock = FakeClock(1000.0)
@@ -272,7 +272,7 @@ async def test_poller_respects_cadence_and_jitter_without_overlap(
         return httpx.Response(200, content=b"feed-bytes")
 
     poller = make_poller(
-        redis_client,
+        fake_redis,
         clock,
         handler,
         feeds=[require_feed("subway-gtfs")],
@@ -291,7 +291,7 @@ async def test_poller_respects_cadence_and_jitter_without_overlap(
 
 
 async def test_standby_waits_until_the_leader_stops_then_takes_over(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
 ) -> None:
     clock = FakeClock(1000.0)
     tokens: list[str] = []
@@ -300,14 +300,14 @@ async def test_standby_waits_until_the_leader_stops_then_takes_over(
         return httpx.Response(200, content=b"feed-bytes")
 
     leader = make_poller(
-        redis_client,
+        fake_redis,
         clock,
         handler,
         worker_id="leader",
         feeds=[require_feed("subway-gtfs")],
     )
     standby = make_poller(
-        redis_client,
+        fake_redis,
         clock,
         handler,
         worker_id="standby",
@@ -317,7 +317,7 @@ async def test_standby_waits_until_the_leader_stops_then_takes_over(
     try:
         first = await next_result(leader)
         tokens.append(first.lease_token)
-        assert await redis_client.get(lease_key("subway-gtfs")) == first.lease_token
+        assert await fake_redis.get(lease_key("subway-gtfs")) == first.lease_token
 
         standby.start()
         for _ in range(5):
@@ -328,14 +328,14 @@ async def test_standby_waits_until_the_leader_stops_then_takes_over(
         second = await next_result(standby)
         tokens.append(second.lease_token)
         assert second.lease_token != first.lease_token
-        assert await redis_client.get(lease_key("subway-gtfs")) == second.lease_token
+        assert await fake_redis.get(lease_key("subway-gtfs")) == second.lease_token
     finally:
         await standby.stop()
         await leader.stop()
 
 
 async def test_open_breaker_backs_off_while_still_renewing_the_lease(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
 ) -> None:
     request_times: list[float] = []
     clock = FakeClock(1000.0)
@@ -347,7 +347,7 @@ async def test_open_breaker_backs_off_while_still_renewing_the_lease(
         return httpx.Response(200, content=b"feed-bytes")
 
     poller = make_poller(
-        redis_client,
+        fake_redis,
         clock,
         handler,
         feeds=[require_feed("subway-gtfs")],
@@ -367,11 +367,11 @@ async def test_open_breaker_backs_off_while_still_renewing_the_lease(
     assert first_ok.lease_token
     assert second_ok.lease_token
     assert request_times[:4] == [1000.0, 1010.0, 1040.0, 1050.0]
-    assert await redis_client.get(lease_key("subway-gtfs")) is None
+    assert await fake_redis.get(lease_key("subway-gtfs")) is None
 
 
 async def test_missing_api_key_fails_without_sending_a_request(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
 ) -> None:
     seen: list[httpx.Request] = []
     clock = FakeClock()
@@ -387,7 +387,7 @@ async def test_missing_api_key_fails_without_sending_a_request(
     )
     poller = Poller(
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
-        redis=redis_client,
+        redis=fake_redis,
         settings=settings,
         feeds=[require_feed("subway-gtfs")],
         clock=clock,
