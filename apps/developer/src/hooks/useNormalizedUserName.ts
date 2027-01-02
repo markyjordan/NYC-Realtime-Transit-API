@@ -15,7 +15,7 @@ export function normalizeName(name: string | null | undefined): string | null {
   return trimmed.charAt(0).toUpperCase() + trimmed.slice(1)
 }
 
-export function useNormalizeUserName() {
+export function useNormalizedUserName() {
   const { isLoaded, user } = useUser()
   const lastAttemptRef = useRef<string | null>(null)
 
