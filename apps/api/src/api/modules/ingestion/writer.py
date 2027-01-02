@@ -1,0 +1,196 @@
+import asyncio
+import json
+import logging
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from enum import StrEnum
+
+from redis.asyncio import Redis
+
+from api.modules.ingestion.lease import lease_key
+from api.modules.ingestion.parser import FeedDecodeError, ParsedSnapshot
+from api.modules.ingestion.poller import FetchQueue, FetchResult
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_SNAPSHOT_TTL_SECONDS = 300.0
+DEFAULT_META_TTL_SECONDS = 86_400.0
+STREAM_KEY = "stream:snapshots"
+DEFAULT_STREAM_MAXLEN = 100_000
+DEFAULT_MAX_BATCH_SIZE = 64
+DEFAULT_MAX_BATCH_WAIT_SECONDS = 0.05
+
+_PUBLISH_SCRIPT = """
+local owner = redis.call('GET', KEYS[1])
+if not owner or owner ~= ARGV[1] then
+    return 'lost-lease'
+end
+local current = redis.call('HGET', KEYS[3], 'timestamp')
+local incoming = tonumber(ARGV[2])
+if current then
+    local stored = tonumber(current)
+    if incoming < stored then
+        return 'stale'
+    end
+    if incoming == stored then
+        if redis.call('EXISTS', KEYS[2]) == 1 then
+            redis.call('EXPIRE', KEYS[2], ARGV[7])
+            redis.call('EXPIRE', KEYS[3], ARGV[8])
+            return 'refreshed'
+        end
+        redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[7])
+        redis.call('EXPIRE', KEYS[3], ARGV[8])
+        return 'refreshed'
+    end
+end
+redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[7])
+redis.call('HSET', KEYS[3], 'timestamp', ARGV[2], 'etag', ARGV[4],
+    'ingestedAt', ARGV[5], 'receivedAt', ARGV[6])
+redis.call('EXPIRE', KEYS[3], ARGV[8])
+redis.call('XADD', KEYS[4], 'MAXLEN', '~', ARGV[9], '*', 'event', ARGV[10])
+return 'published'
+"""
+
+
+class PublishOutcome(StrEnum):
+    PUBLISHED = "published"
+    REFRESHED = "refreshed"
+    STALE = "stale"
+    LOST_LEASE = "lost-lease"
+
+
+@dataclass(frozen=True, slots=True)
+class PublishItem:
+    snapshot: ParsedSnapshot
+    lease_token: str
+    received_at: float
+
+
+def snapshot_key(feed_id: str) -> str:
+    return f"snap:{feed_id}"
+
+
+def meta_key(feed_id: str) -> str:
+    return f"meta:{feed_id}"
+
+
+class Writer:
+    """Publishes parsed snapshots into Redis behind lease and freshness guards."""
+
+    def __init__(
+        self,
+        redis: Redis,
+        *,
+        snapshot_ttl_seconds: float = DEFAULT_SNAPSHOT_TTL_SECONDS,
+        meta_ttl_seconds: float = DEFAULT_META_TTL_SECONDS,
+        stream_key: str = STREAM_KEY,
+        stream_maxlen: int = DEFAULT_STREAM_MAXLEN,
+        max_batch_size: int = DEFAULT_MAX_BATCH_SIZE,
+        max_batch_wait_seconds: float = DEFAULT_MAX_BATCH_WAIT_SECONDS,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        if snapshot_ttl_seconds <= 0:
+            raise ValueError("snapshot ttl must be positive")
+        if meta_ttl_seconds <= 0:
+            raise ValueError("meta ttl must be positive")
+        if stream_maxlen < 1:
+            raise ValueError("stream maxlen must be at least 1")
+        if max_batch_size < 1:
+            raise ValueError("batch size must be at least 1")
+        if max_batch_wait_seconds < 0:
+            raise ValueError("batch wait must not be negative")
+        self._redis = redis
+        self._snapshot_ttl_seconds = snapshot_ttl_seconds
+        self._meta_ttl_seconds = meta_ttl_seconds
+        self._stream_key = stream_key
+        self._stream_maxlen = stream_maxlen
+        self._max_batch_size = max_batch_size
+        self._max_batch_wait_seconds = max_batch_wait_seconds
+        self._clock = clock
+
+    async def run(
+        self,
+        queue: FetchQueue,
+        prepare: Callable[[FetchResult], PublishItem],
+    ) -> None:
+        """Drain fetch results forever, preparing each batch and publishing it together."""
+        while True:
+            batch: list[PublishItem] = []
+            prepared = self._prepare(prepare, await queue.get())
+            if prepared is not None:
+                batch.append(prepared)
+            while len(batch) < self._max_batch_size:
+                try:
+                    result = await asyncio.wait_for(
+                        queue.get(), timeout=self._max_batch_wait_seconds
+                    )
+                except TimeoutError:
+                    break
+                prepared = self._prepare(prepare, result)
+                if prepared is not None:
+                    batch.append(prepared)
+            if batch:
+                await self.publish_batch(batch)
+
+    @staticmethod
+    def _prepare(
+        prepare: Callable[[FetchResult], PublishItem], result: FetchResult
+    ) -> PublishItem | None:
+        try:
+            return prepare(result)
+        except FeedDecodeError as error:
+            logger.warning("skipping undecodable feed %s: %s", result.feed.id, error)
+            return None
+
+    async def publish(self, item: PublishItem) -> PublishOutcome:
+        outcomes = await self.publish_batch([item])
+        return outcomes[0]
+
+    async def publish_batch(self, items: list[PublishItem]) -> list[PublishOutcome]:
+        if not items:
+            return []
+        ingested_at = self._clock()
+        pipe = self._redis.pipeline(transaction=False)
+        for item in items:
+            pipe.eval(*self._publish_args(item, ingested_at))
+        raw_results = await pipe.execute()
+        return [PublishOutcome(result) for result in raw_results]
+
+    def _publish_args(self, item: PublishItem, ingested_at: float) -> tuple[object, ...]:
+        snapshot = item.snapshot
+        effective_timestamp = (
+            snapshot.feed_timestamp
+            if snapshot.feed_timestamp is not None
+            else item.received_at
+        )
+        return (
+            _PUBLISH_SCRIPT,
+            4,
+            lease_key(snapshot.feed),
+            snapshot_key(snapshot.feed),
+            meta_key(snapshot.feed),
+            self._stream_key,
+            item.lease_token,
+            str(effective_timestamp),
+            snapshot.body,
+            snapshot.etag,
+            str(ingested_at),
+            str(item.received_at),
+            int(self._snapshot_ttl_seconds),
+            int(self._meta_ttl_seconds),
+            int(self._stream_maxlen),
+            self._event_json(item, ingested_at),
+        )
+
+    @staticmethod
+    def _event_json(item: PublishItem, ingested_at: float) -> str:
+        event = {
+            "type": "snapshot",
+            "feed": item.snapshot.feed,
+            "feedTimestamp": item.snapshot.feed_timestamp,
+            "receivedAt": item.received_at,
+            "ingestedAt": ingested_at,
+            "etag": item.snapshot.etag,
+        }
+        return json.dumps(event, sort_keys=True, separators=(",", ":"))
