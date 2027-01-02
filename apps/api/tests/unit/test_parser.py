@@ -8,6 +8,7 @@ from google.transit import gtfs_realtime_pb2 as rt
 from api.modules.ingestion.gtfs_static import RouteInfo, StaticIndex, StopInfo, TripInfo
 from api.modules.ingestion.parser import FeedDecodeError, parse
 from api.modules.ingestion.poller import DecoderKind, FeedGroup, FeedSpec, require_feed
+from api.modules.ingestion.writer import snapshot_etag
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -39,7 +40,7 @@ def test_golden_etag_is_the_hash_of_the_body(
     snapshot = parse(require_feed(feed_id), fixture(payload_name))
 
     expected = "sha256:" + hashlib.sha256(snapshot.body.encode("utf-8")).hexdigest()
-    assert snapshot.etag == expected
+    assert snapshot_etag(snapshot.body) == expected
     assert snapshot.feed == feed_id
 
 
@@ -247,10 +248,10 @@ def test_enrichment_changes_the_body_and_its_etag() -> None:
     )
 
     assert enriched.body != raw.body
-    assert enriched.etag == "sha256:" + hashlib.sha256(
+    assert snapshot_etag(enriched.body) == "sha256:" + hashlib.sha256(
         enriched.body.encode("utf-8")
     ).hexdigest()
-    assert enriched.etag != raw.etag
+    assert snapshot_etag(enriched.body) != snapshot_etag(raw.body)
 
 
 def test_empty_index_leaves_snapshot_byte_identical() -> None:
@@ -279,4 +280,4 @@ def test_changed_content_changes_the_etag() -> None:
     message.header.timestamp = 1700000001
     second = parse(require_feed("subway-gtfs"), message.SerializeToString())
 
-    assert first.etag != second.etag
+    assert snapshot_etag(first.body) != snapshot_etag(second.body)

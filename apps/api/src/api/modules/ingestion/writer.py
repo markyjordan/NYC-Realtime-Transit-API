@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 import logging
 import time
@@ -83,6 +84,10 @@ def snapshot_key(feed_id: str) -> str:
 
 def meta_key(feed_id: str) -> str:
     return f"meta:{feed_id}"
+
+
+def snapshot_etag(body: str) -> str:
+    return "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
 
 
 DEFAULT_MAX_ATTEMPTS = 3
@@ -312,6 +317,7 @@ class Writer:
             if snapshot.feed_timestamp is not None
             else item.received_at
         )
+        etag = snapshot_etag(snapshot.body)
         return (
             _PUBLISH_SCRIPT,
             4,
@@ -322,24 +328,24 @@ class Writer:
             item.lease_token,
             str(effective_timestamp),
             snapshot.body,
-            snapshot.etag,
+            etag,
             str(ingested_at),
             str(item.received_at),
             int(self._snapshot_ttl_seconds),
             int(self._meta_ttl_seconds),
             int(self._stream_maxlen),
-            self._event_json(item, ingested_at),
+            self._event_json(item, ingested_at, etag),
         )
 
     @staticmethod
-    def _event_json(item: PublishItem, ingested_at: float) -> str:
+    def _event_json(item: PublishItem, ingested_at: float, etag: str) -> str:
         event = {
             "type": "snapshot",
             "feed": item.snapshot.feed,
             "feedTimestamp": item.snapshot.feed_timestamp,
             "receivedAt": item.received_at,
             "ingestedAt": ingested_at,
-            "etag": item.snapshot.etag,
+            "etag": etag,
             "rawKey": item.raw_key,
         }
         return json.dumps(event, sort_keys=True, separators=(",", ":"))

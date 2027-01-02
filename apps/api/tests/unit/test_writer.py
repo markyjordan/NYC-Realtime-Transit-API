@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import json
 from collections.abc import Callable
 
@@ -19,6 +18,7 @@ from api.modules.ingestion.writer import (
     PublishOutcome,
     Writer,
     meta_key,
+    snapshot_etag,
     snapshot_key,
 )
 
@@ -41,10 +41,7 @@ def make_snapshot(
         sort_keys=True,
         separators=(",", ":"),
     )
-    etag = "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
-    return ParsedSnapshot(
-        feed=feed_id, feed_timestamp=feed_timestamp, etag=etag, body=body
-    )
+    return ParsedSnapshot(feed=feed_id, feed_timestamp=feed_timestamp, body=body)
 
 
 async def grant_lease(redis_client: Redis, feed_id: str, token: str = "tok") -> None:
@@ -87,6 +84,7 @@ async def test_publish_writes_snapshot_meta_and_one_stream_event(
 ) -> None:
     await grant_lease(redis_client, "subway-gtfs")
     snapshot = make_snapshot()
+    etag = snapshot_etag(snapshot.body)
 
     outcome = await make_writer(redis_client).publish(item(snapshot))
 
@@ -94,7 +92,7 @@ async def test_publish_writes_snapshot_meta_and_one_stream_event(
     assert await redis_client.get(snapshot_key("subway-gtfs")) == snapshot.body
     assert await redis_client.hgetall(meta_key("subway-gtfs")) == {
         "timestamp": "100",
-        "etag": snapshot.etag,
+        "etag": etag,
         "ingestedAt": "5000.0",
         "receivedAt": "4999.0",
     }
@@ -109,7 +107,7 @@ async def test_publish_writes_snapshot_meta_and_one_stream_event(
             "feedTimestamp": 100,
             "receivedAt": 4999.0,
             "ingestedAt": 5000.0,
-            "etag": snapshot.etag,
+            "etag": etag,
             "rawKey": None,
         }
     ]

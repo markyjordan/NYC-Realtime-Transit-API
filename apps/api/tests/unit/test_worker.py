@@ -14,6 +14,7 @@ from api.modules.ingestion.writer import (
     STREAM_KEY,
     RawArchive,
     meta_key,
+    snapshot_etag,
     snapshot_key,
 )
 from api.worker import Worker, build_archive
@@ -135,7 +136,7 @@ async def test_worker_end_to_end_publishes_decodes_and_releases_leases(
         assert await redis_client.get(snapshot_key(feed_id)) == expected.body
         assert expected.body == fixture(snapshot_name).decode().strip()
         meta = await redis_client.hgetall(meta_key(feed_id))
-        assert meta["etag"] == expected.etag
+        assert meta["etag"] == snapshot_etag(expected.body)
         assert 0 < await redis_client.ttl(snapshot_key(feed_id)) <= 300
         assert await redis_client.get(lease_key(feed_id)) is None
 

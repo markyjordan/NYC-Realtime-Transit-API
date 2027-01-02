@@ -1,5 +1,4 @@
 import asyncio
-import hashlib
 import json
 
 import pytest
@@ -134,12 +133,7 @@ def make_snapshot(feed_id: str, feed_timestamp: int) -> ParsedSnapshot:
         sort_keys=True,
         separators=(",", ":"),
     )
-    return ParsedSnapshot(
-        feed=feed_id,
-        feed_timestamp=feed_timestamp,
-        etag="sha256:" + hashlib.sha256(body.encode()).hexdigest(),
-        body=body,
-    )
+    return ParsedSnapshot(feed=feed_id, feed_timestamp=feed_timestamp, body=body)
 
 
 async def wait_for(predicate: object, *, timeout: float = 2.0) -> None:

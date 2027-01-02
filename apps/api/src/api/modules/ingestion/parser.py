@@ -1,4 +1,3 @@
-import hashlib
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -21,7 +20,6 @@ class FeedDecodeError(ValueError):
 class ParsedSnapshot:
     feed: str
     feed_timestamp: int | None
-    etag: str
     body: str
 
 
@@ -320,10 +318,7 @@ def _assemble(feed: FeedSpec, feed_timestamp: int | None, data: dict[str, Any]) 
         "data": data,
     }
     body = _canonical_json(envelope)
-    etag = "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
-    return ParsedSnapshot(
-        feed=feed.id, feed_timestamp=feed_timestamp, etag=etag, body=body
-    )
+    return ParsedSnapshot(feed=feed.id, feed_timestamp=feed_timestamp, body=body)
 
 
 def parse(
