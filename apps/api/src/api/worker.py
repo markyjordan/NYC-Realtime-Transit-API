@@ -10,7 +10,6 @@ from redis.asyncio import Redis
 from api.core.config import Settings
 from api.core.logging import configure_logging
 from api.core.redis import create_redis
-from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.gtfs_static import StaticGtfsError, StaticScheduleStore
 from api.modules.ingestion.parser import parse
 from api.modules.ingestion.poller import (
@@ -28,6 +27,7 @@ from api.modules.ingestion.writer import (
     DEFAULT_META_TTL_SECONDS,
     DEFAULT_SNAPSHOT_TTL_SECONDS,
     PublishItem,
+    RawArchive,
     Writer,
 )
 

@@ -7,11 +7,15 @@ import pytest
 from redis.asyncio import Redis
 
 from api.core.config import Settings
-from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.gtfs_static import StaticScheduleStore
 from api.modules.ingestion.parser import parse
 from api.modules.ingestion.poller import lease_key, require_feed
-from api.modules.ingestion.writer import STREAM_KEY, meta_key, snapshot_key
+from api.modules.ingestion.writer import (
+    STREAM_KEY,
+    RawArchive,
+    meta_key,
+    snapshot_key,
+)
 from api.worker import Worker, build_archive
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"

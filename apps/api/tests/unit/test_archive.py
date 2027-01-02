@@ -6,7 +6,6 @@ import pytest
 from botocore.exceptions import ClientError
 from redis.asyncio import Redis
 
-from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.parser import ParsedSnapshot
 from api.modules.ingestion.poller import (
     FetchQueue,
@@ -14,7 +13,7 @@ from api.modules.ingestion.poller import (
     lease_key,
     require_feed,
 )
-from api.modules.ingestion.writer import STREAM_KEY, PublishItem, Writer
+from api.modules.ingestion.writer import STREAM_KEY, PublishItem, RawArchive, Writer
 
 CLOCK = 5000.0
 
