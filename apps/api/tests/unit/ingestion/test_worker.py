@@ -4,7 +4,7 @@ from pathlib import Path
 
 import httpx
 import pytest
-from redis.asyncio import Redis
+from fakeredis.aioredis import FakeRedis
 
 from api.core.config import Settings
 from api.modules.ingestion.gtfs_static import StaticScheduleStore
@@ -19,7 +19,7 @@ from api.modules.ingestion.writer import (
 )
 from api.worker import Worker, build_archive
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[5] / "tests" / "fixtures" / "gtfs_rt"
 
 FEED_FIXTURES = {
     "subway-gtfs": ("gtfs_subway.pb", "gtfs_subway.snapshot.json"),
@@ -93,7 +93,7 @@ async def wait_for(predicate: object, *, timeout: float = 3.0) -> None:
 
 
 async def test_worker_end_to_end_publishes_decodes_and_releases_leases(
-    redis_client: Redis,
+    fake_redis: FakeRedis,
 ) -> None:
     feeds = [require_feed(feed_id) for feed_id in FEED_FIXTURES]
     requests: list[httpx.Request] = []
@@ -110,15 +110,15 @@ async def test_worker_end_to_end_publishes_decodes_and_releases_leases(
     worker = Worker(
         settings,
         client=client,
-        redis=redis_client,
+        redis=fake_redis,
         feeds=feeds,
         static_store=static_store,
         static_refresh_seconds=3600.0,
     )
 
     async def all_snapshots_present() -> bool:
-        keys = await redis_client.keys("snap:*")
-        return len(keys) == len(feeds) and await redis_client.xlen(STREAM_KEY) == len(feeds)
+        keys = await fake_redis.keys("snap:*")
+        return len(keys) == len(feeds) and await fake_redis.xlen(STREAM_KEY) == len(feeds)
 
     stop = asyncio.Event()
     task = asyncio.create_task(worker.run(stop))
@@ -133,16 +133,16 @@ async def test_worker_end_to_end_publishes_decodes_and_releases_leases(
     for feed_id, (payload_name, snapshot_name) in FEED_FIXTURES.items():
         feed = require_feed(feed_id)
         expected = parse(feed, fixture(payload_name), static_store.index)
-        assert await redis_client.get(snapshot_key(feed_id)) == expected.body
+        assert await fake_redis.get(snapshot_key(feed_id)) == expected.body
         assert expected.body == fixture(snapshot_name).decode().strip()
-        meta = await redis_client.hgetall(meta_key(feed_id))
+        meta = await fake_redis.hgetall(meta_key(feed_id))
         assert meta["etag"] == snapshot_etag(expected.body)
-        assert 0 < await redis_client.ttl(snapshot_key(feed_id)) <= 300
-        assert await redis_client.get(lease_key(feed_id)) is None
+        assert 0 < await fake_redis.ttl(snapshot_key(feed_id)) <= 300
+        assert await fake_redis.get(lease_key(feed_id)) is None
 
     events = [
         json.loads(fields["event"])
-        for _, fields in await redis_client.xrange(STREAM_KEY)
+        for _, fields in await fake_redis.xrange(STREAM_KEY)
     ]
     assert {event["feed"] for event in events} == set(FEED_FIXTURES)
     assert all(event["rawKey"] is None for event in events)

@@ -1,0 +1,4 @@
+stop_id,stop_name,stop_lat,stop_lon,parent_station,location_type
+A32,34 St-Penn Station,40.752, -73.993,,1
+A32N,34 St-Penn Station,40.752,-73.993,A32,
+NOGEO,Some Stop,,,,
