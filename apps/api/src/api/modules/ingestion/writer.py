@@ -1,4 +1,5 @@
 import asyncio
+import json
 import logging
 import time
 from collections.abc import Callable
@@ -47,6 +48,7 @@ redis.call('SET', KEYS[2], ARGV[3], 'EX', ARGV[7])
 redis.call('HSET', KEYS[3], 'timestamp', ARGV[2], 'etag', ARGV[4],
     'ingestedAt', ARGV[5], 'receivedAt', ARGV[6])
 redis.call('EXPIRE', KEYS[3], ARGV[8])
+redis.call('XADD', KEYS[4], 'MAXLEN', '~', ARGV[9], '*', 'event', ARGV[10])
 return 'published'
 """
 
@@ -82,6 +84,8 @@ class Writer:
         *,
         snapshot_ttl_seconds: float = DEFAULT_SNAPSHOT_TTL_SECONDS,
         meta_ttl_seconds: float = DEFAULT_META_TTL_SECONDS,
+        stream_key: str = STREAM_KEY,
+        stream_maxlen: int = DEFAULT_STREAM_MAXLEN,
         max_batch_size: int = DEFAULT_MAX_BATCH_SIZE,
         max_batch_wait_seconds: float = DEFAULT_MAX_BATCH_WAIT_SECONDS,
         clock: Callable[[], float] = time.time,
@@ -90,6 +94,8 @@ class Writer:
             raise ValueError("snapshot ttl must be positive")
         if meta_ttl_seconds <= 0:
             raise ValueError("meta ttl must be positive")
+        if stream_maxlen < 1:
+            raise ValueError("stream maxlen must be at least 1")
         if max_batch_size < 1:
             raise ValueError("batch size must be at least 1")
         if max_batch_wait_seconds < 0:
@@ -97,6 +103,8 @@ class Writer:
         self._redis = redis
         self._snapshot_ttl_seconds = snapshot_ttl_seconds
         self._meta_ttl_seconds = meta_ttl_seconds
+        self._stream_key = stream_key
+        self._stream_maxlen = stream_maxlen
         self._max_batch_size = max_batch_size
         self._max_batch_wait_seconds = max_batch_wait_seconds
         self._clock = clock
@@ -158,10 +166,11 @@ class Writer:
         )
         return (
             _PUBLISH_SCRIPT,
-            3,
+            4,
             lease_key(snapshot.feed),
             snapshot_key(snapshot.feed),
             meta_key(snapshot.feed),
+            self._stream_key,
             item.lease_token,
             str(effective_timestamp),
             snapshot.body,
@@ -170,4 +179,18 @@ class Writer:
             str(item.received_at),
             int(self._snapshot_ttl_seconds),
             int(self._meta_ttl_seconds),
+            int(self._stream_maxlen),
+            self._event_json(item, ingested_at),
         )
+
+    @staticmethod
+    def _event_json(item: PublishItem, ingested_at: float) -> str:
+        event = {
+            "type": "snapshot",
+            "feed": item.snapshot.feed,
+            "feedTimestamp": item.snapshot.feed_timestamp,
+            "receivedAt": item.received_at,
+            "ingestedAt": ingested_at,
+            "etag": item.snapshot.etag,
+        }
+        return json.dumps(event, sort_keys=True, separators=(",", ":"))
