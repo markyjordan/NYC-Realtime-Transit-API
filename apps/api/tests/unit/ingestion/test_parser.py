@@ -10,7 +10,7 @@ from api.modules.ingestion.parser import FeedDecodeError, parse
 from api.modules.ingestion.poller import DecoderKind, FeedGroup, FeedSpec, require_feed
 from api.modules.ingestion.writer import snapshot_etag
 
-FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
 
 GOLDEN_CASES = [
     ("subway-gtfs", "gtfs_subway.pb", "gtfs_subway.snapshot.json"),
