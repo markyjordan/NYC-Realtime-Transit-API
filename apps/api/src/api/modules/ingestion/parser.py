@@ -8,6 +8,7 @@ from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2 as rt
 
 from api.modules.ingestion.catalog import DecoderKind, FeedSpec
+from api.modules.ingestion.static import RouteInfo, StaticIndex, StopInfo, TripInfo
 
 SCHEMA_VERSION = 1
 
@@ -237,19 +238,81 @@ def decode_elevator_json(payload: bytes) -> tuple[int | None, dict[str, Any]]:
     return _json_timestamp(decoded), {"payload": decoded}
 
 
+def _route_doc(route: RouteInfo) -> dict[str, Any]:
+    document: dict[str, Any] = {
+        "id": route.route_id,
+        "shortName": route.short_name,
+        "longName": route.long_name,
+    }
+    if route.color is not None:
+        document["color"] = route.color
+    if route.text_color is not None:
+        document["textColor"] = route.text_color
+    return document
+
+
+def _stop_doc(stop: StopInfo) -> dict[str, Any]:
+    document: dict[str, Any] = {"id": stop.stop_id, "name": stop.name}
+    if stop.parent_station is not None:
+        document["parentStation"] = stop.parent_station
+    return document
+
+
+def _enrich_trip_descriptor(
+    trip: dict[str, Any], index: StaticIndex
+) -> None:
+    static_trip: TripInfo | None = None
+    trip_id = trip.get("tripId")
+    if isinstance(trip_id, str):
+        static_trip = index.trips.get(trip_id)
+    if static_trip is not None:
+        if "routeId" not in trip:
+            trip["routeId"] = static_trip.route_id
+        if "directionId" not in trip and static_trip.direction_id is not None:
+            trip["directionId"] = static_trip.direction_id
+        if static_trip.headsign:
+            trip["headsign"] = static_trip.headsign
+    route_id = trip.get("routeId")
+    if isinstance(route_id, str) and route_id in index.routes:
+        trip["route"] = _route_doc(index.routes[route_id])
+
+
+def _attach_stop(document: dict[str, Any], index: StaticIndex) -> None:
+    stop_id = document.get("stopId")
+    if isinstance(stop_id, str) and stop_id in index.stops:
+        document["stop"] = _stop_doc(index.stops[stop_id])
+
+
+def _enrich_gtfs(data: dict[str, Any], index: StaticIndex) -> None:
+    for trip_update in data["trips"]:
+        trip = trip_update.get("trip")
+        if isinstance(trip, dict):
+            _enrich_trip_descriptor(trip, index)
+        for stop_update in trip_update.get("stops", []):
+            _attach_stop(stop_update, index)
+
+    for vehicle in data["vehicles"]:
+        trip = vehicle.get("trip")
+        if isinstance(trip, dict):
+            _enrich_trip_descriptor(trip, index)
+        _attach_stop(vehicle, index)
+
+    for alert in data["alerts"]:
+        for selector in alert.get("informedEntities", []):
+            trip = selector.get("trip")
+            if isinstance(trip, dict):
+                _enrich_trip_descriptor(trip, index)
+            _attach_stop(selector, index)
+            route_id = selector.get("routeId")
+            if isinstance(route_id, str) and route_id in index.routes:
+                selector["route"] = _route_doc(index.routes[route_id])
+
+
 def _canonical_json(envelope: dict[str, Any]) -> str:
     return json.dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def parse(feed: FeedSpec, payload: bytes) -> ParsedSnapshot:
-    match feed.decoder:
-        case DecoderKind.GTFS_RT:
-            feed_timestamp, data = decode_gtfs_rt(payload)
-        case DecoderKind.ELEVATOR_JSON:
-            feed_timestamp, data = decode_elevator_json(payload)
-        case _:
-            raise FeedDecodeError(f"unsupported decoder for feed {feed.id!r}")
-
+def _assemble(feed: FeedSpec, feed_timestamp: int | None, data: dict[str, Any]) -> ParsedSnapshot:
     envelope = {
         "schemaVersion": SCHEMA_VERSION,
         "feed": feed.id,
@@ -261,3 +324,18 @@ def parse(feed: FeedSpec, payload: bytes) -> ParsedSnapshot:
     return ParsedSnapshot(
         feed=feed.id, feed_timestamp=feed_timestamp, etag=etag, body=body
     )
+
+
+def parse(
+    feed: FeedSpec, payload: bytes, static_index: StaticIndex | None = None
+) -> ParsedSnapshot:
+    match feed.decoder:
+        case DecoderKind.GTFS_RT:
+            feed_timestamp, data = decode_gtfs_rt(payload)
+            if static_index is not None:
+                _enrich_gtfs(data, static_index)
+        case DecoderKind.ELEVATOR_JSON:
+            feed_timestamp, data = decode_elevator_json(payload)
+        case _:
+            raise FeedDecodeError(f"unsupported decoder for feed {feed.id!r}")
+    return _assemble(feed, feed_timestamp, data)
