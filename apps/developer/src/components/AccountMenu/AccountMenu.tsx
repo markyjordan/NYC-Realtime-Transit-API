@@ -8,7 +8,7 @@ import { colors } from '../../styles/tokens.stylex'
 import Icon from '../Icon/Icon'
 
 type AccountMenuProps = {
-  variant?: 'header' | 'mobile' | 'cta'
+  variant?: 'header' | 'mobile'
   onNavigate?: () => void
 }
 
@@ -27,9 +27,6 @@ const styles = stylex.create({
     display: 'flex',
     width: '100%',
     marginTop: '0.5rem',
-  },
-  rootCta: {
-    maxWidth: '100%',
   },
   trigger: {
     display: 'inline-flex',
@@ -67,13 +64,6 @@ const styles = stylex.create({
     paddingInline: '1rem',
     borderRadius: 999,
     transition: 'transform 140ms cubic-bezier(0.23, 1, 0.32, 1)',
-  },
-  triggerCta: {
-    fontSize: '1rem',
-    lineHeight: 1.3,
-    paddingBlock: '0.8rem',
-    paddingInline: '1.75rem',
-    borderRadius: 999,
   },
   triggerHoverable: {
     '@media (hover: hover) and (pointer: fine)': {
@@ -121,11 +111,6 @@ const styles = stylex.create({
     left: 0,
     right: 0,
     minWidth: 0,
-  },
-  menuCta: {
-    right: 'auto',
-    left: '50%',
-    transform: 'translateX(-50%)',
   },
   menuAccountDetails: {
     display: 'flex',
@@ -200,14 +185,8 @@ export default function AccountMenu({ variant = 'header', onNavigate }: AccountM
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuId = useId()
 
-  const rootStyle =
-    variant === 'mobile' ? styles.rootMobile : variant === 'cta' ? styles.rootCta : styles.rootHeader
-  const triggerStyle =
-    variant === 'mobile'
-      ? styles.triggerMobile
-      : variant === 'cta'
-        ? styles.triggerCta
-        : styles.triggerHeader
+  const rootStyle = variant === 'mobile' ? styles.rootMobile : styles.rootHeader
+  const triggerStyle = variant === 'mobile' ? styles.triggerMobile : styles.triggerHeader
 
   if (trackedPathname !== pathname) {
     setTrackedPathname(pathname)
@@ -307,7 +286,6 @@ export default function AccountMenu({ variant = 'header', onNavigate }: AccountM
             styles.menu,
             variant === 'header' && styles.menuHeader,
             variant === 'mobile' && styles.menuWide,
-            variant === 'cta' && styles.menuCta,
           )}
         >
           {accountName || accountEmail ? (
