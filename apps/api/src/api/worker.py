@@ -1,8 +1,6 @@
 import asyncio
-import json
 import logging
 import signal
-import sys
 import time
 from collections.abc import Awaitable, Callable, Sequence
 
@@ -10,6 +8,7 @@ import httpx
 from redis.asyncio import Redis
 
 from api.core.config import Settings
+from api.core.logging import configure_logging
 from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.catalog import FEEDS, FeedSpec
 from api.modules.ingestion.parser import parse
@@ -34,29 +33,6 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_STATIC_REFRESH_SECONDS = 6 * 60 * 60
 DEFAULT_QUEUE_MAXSIZE = 64
-
-
-class JsonFormatter(logging.Formatter):
-    """Render log records as one compact JSON object per line."""
-
-    def format(self, record: logging.LogRecord) -> str:
-        payload: dict[str, object] = {
-            "time": self.formatTime(record, "%Y-%m-%dT%H:%M:%S%z"),
-            "level": record.levelname,
-            "logger": record.name,
-            "message": record.getMessage(),
-        }
-        if record.exc_info:
-            payload["exception"] = self.formatException(record.exc_info)
-        return json.dumps(payload, sort_keys=True, separators=(",", ":"))
-
-
-def configure_logging(level: str) -> None:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonFormatter())
-    root = logging.getLogger()
-    root.handlers = [handler]
-    root.setLevel(level.upper())
 
 
 def build_archive(settings: Settings) -> RawArchive | None:

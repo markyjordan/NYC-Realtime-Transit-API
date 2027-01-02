@@ -8,13 +8,14 @@ import pytest
 from redis.asyncio import Redis
 
 from api.core.config import Settings
+from api.core.logging import JsonFormatter, configure_logging
 from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.catalog import require_feed
 from api.modules.ingestion.lease import lease_key
 from api.modules.ingestion.parser import parse
 from api.modules.ingestion.static import StaticScheduleStore
 from api.modules.ingestion.writer import STREAM_KEY, meta_key, snapshot_key
-from api.worker import JsonFormatter, Worker, build_archive, configure_logging
+from api.worker import Worker, build_archive
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
