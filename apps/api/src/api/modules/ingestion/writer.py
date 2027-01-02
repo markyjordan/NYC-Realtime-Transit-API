@@ -8,6 +8,7 @@ from enum import StrEnum
 
 from redis.asyncio import Redis
 
+from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.lease import lease_key
 from api.modules.ingestion.parser import FeedDecodeError, ParsedSnapshot
 from api.modules.ingestion.poller import FetchQueue, FetchResult
@@ -65,6 +66,8 @@ class PublishItem:
     snapshot: ParsedSnapshot
     lease_token: str
     received_at: float
+    raw_key: str | None = None
+    raw_payload: bytes | None = None
 
 
 def snapshot_key(feed_id: str) -> str:
@@ -86,6 +89,7 @@ class Writer:
         meta_ttl_seconds: float = DEFAULT_META_TTL_SECONDS,
         stream_key: str = STREAM_KEY,
         stream_maxlen: int = DEFAULT_STREAM_MAXLEN,
+        archive: RawArchive | None = None,
         max_batch_size: int = DEFAULT_MAX_BATCH_SIZE,
         max_batch_wait_seconds: float = DEFAULT_MAX_BATCH_WAIT_SECONDS,
         clock: Callable[[], float] = time.time,
@@ -105,6 +109,8 @@ class Writer:
         self._meta_ttl_seconds = meta_ttl_seconds
         self._stream_key = stream_key
         self._stream_maxlen = stream_maxlen
+        self._archive = archive
+        self._archive_tasks: set[asyncio.Task[None]] = set()
         self._max_batch_size = max_batch_size
         self._max_batch_wait_seconds = max_batch_wait_seconds
         self._clock = clock
@@ -131,7 +137,37 @@ class Writer:
                 if prepared is not None:
                     batch.append(prepared)
             if batch:
-                await self.publish_batch(batch)
+                outcomes = await self.publish_batch(batch)
+                self._schedule_archives(batch, outcomes)
+
+    async def flush_archives(self) -> None:
+        if self._archive_tasks:
+            await asyncio.gather(*list(self._archive_tasks), return_exceptions=True)
+
+    def _schedule_archives(
+        self, batch: list[PublishItem], outcomes: list[PublishOutcome]
+    ) -> None:
+        if self._archive is None:
+            return
+        for item, outcome in zip(batch, outcomes, strict=True):
+            if outcome is not PublishOutcome.PUBLISHED:
+                continue
+            if item.raw_key is None or item.raw_payload is None:
+                continue
+            task = asyncio.create_task(
+                self._archive.put(item.raw_key, item.raw_payload),
+                name=f"archive:{item.snapshot.feed}",
+            )
+            self._archive_tasks.add(task)
+            task.add_done_callback(self._archive_done)
+
+    def _archive_done(self, task: asyncio.Task[bool]) -> None:
+        self._archive_tasks.discard(task)
+        if task.cancelled():
+            return
+        error = task.exception()
+        if error is not None:
+            logger.error("raw archive task failed: %s", error)
 
     @staticmethod
     def _prepare(
@@ -192,5 +228,6 @@ class Writer:
             "receivedAt": item.received_at,
             "ingestedAt": ingested_at,
             "etag": item.snapshot.etag,
+            "rawKey": item.raw_key,
         }
         return json.dumps(event, sort_keys=True, separators=(",", ":"))

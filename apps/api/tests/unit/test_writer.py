@@ -107,6 +107,7 @@ async def test_publish_writes_snapshot_meta_and_one_stream_event(
             "receivedAt": 4999.0,
             "ingestedAt": 5000.0,
             "etag": snapshot.etag,
+            "rawKey": None,
         }
     ]
 
