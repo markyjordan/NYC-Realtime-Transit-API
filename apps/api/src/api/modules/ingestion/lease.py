@@ -1,3 +1,4 @@
+import asyncio
 import secrets
 
 from redis.asyncio import Redis
@@ -7,6 +8,13 @@ DEFAULT_LEASE_TTL_SECONDS = 30.0
 _RENEW_SCRIPT = """
 if redis.call('get', KEYS[1]) == ARGV[1] then
     return redis.call('pexpire', KEYS[1], ARGV[2])
+end
+return 0
+"""
+
+_RELEASE_SCRIPT = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+    return redis.call('del', KEYS[1])
 end
 return 0
 """
@@ -34,6 +42,7 @@ class FeedLease:
         self._owner = owner
         self._ttl_ms = max(1, int(ttl_seconds * 1000))
         self._token: str | None = None
+        self._lost = asyncio.Event()
 
     @property
     def token(self) -> str | None:
@@ -43,12 +52,20 @@ class FeedLease:
     def held(self) -> bool:
         return self._token is not None
 
+    @property
+    def lost(self) -> bool:
+        return self._lost.is_set()
+
+    async def wait_lost(self) -> None:
+        await self._lost.wait()
+
     async def acquire(self) -> bool:
         token = f"{self._owner}:{secrets.token_hex(8)}"
         acquired = await self._client.set(self.key, token, nx=True, px=self._ttl_ms)
         if not acquired:
             return False
         self._token = token
+        self._lost.clear()
         return True
 
     async def renew(self) -> bool:
@@ -61,5 +78,14 @@ class FeedLease:
             return False
         return True
 
+    async def release(self) -> bool:
+        token = self._token
+        if token is None:
+            return False
+        released = await self._client.eval(_RELEASE_SCRIPT, 1, self.key, token)
+        self._token = None
+        return bool(released)
+
     def _mark_lost(self) -> None:
         self._token = None
+        self._lost.set()
