@@ -1,10 +1,70 @@
+import asyncio
 import time
+from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import StrEnum
+
+from api.modules.ingestion.catalog import FeedSpec
 
 DEFAULT_FAILURE_THRESHOLD = 3
 DEFAULT_BASE_BACKOFF_SECONDS = 30.0
 DEFAULT_MAX_BACKOFF_SECONDS = 300.0
+
+
+@dataclass(frozen=True, slots=True)
+class FetchResult:
+    feed: FeedSpec
+    payload: bytes
+    lease_token: str
+    received_at: float
+
+
+class FetchQueue:
+    """Bounded hand-off from pollers to the writer, newest result per feed wins."""
+
+    def __init__(self, maxsize: int = 64) -> None:
+        if maxsize < 1:
+            raise ValueError("fetch queue maxsize must be at least 1")
+        self._maxsize = maxsize
+        self._items: deque[FetchResult] = deque()
+        self._ready = asyncio.Event()
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+    @property
+    def empty(self) -> bool:
+        return not self._items
+
+    def put_nowait(self, result: FetchResult) -> FetchResult | None:
+        """Enqueue a result, returning the item dropped to make room, if any."""
+        dropped: FetchResult | None = None
+        for index, item in enumerate(self._items):
+            if item.feed.id == result.feed.id:
+                dropped = self._items[index]
+                del self._items[index]
+                break
+        if dropped is None and len(self._items) >= self._maxsize:
+            dropped = self._items.popleft()
+        self._items.append(result)
+        self._ready.set()
+        return dropped
+
+    async def get(self) -> FetchResult:
+        while not self._items:
+            self._ready.clear()
+            await self._ready.wait()
+        item = self._items.popleft()
+        if not self._items:
+            self._ready.clear()
+        return item
+
+    def drain_nowait(self) -> list[FetchResult]:
+        items = list(self._items)
+        self._items.clear()
+        self._ready.clear()
+        return items
 
 
 class BreakerState(StrEnum):
