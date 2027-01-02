@@ -117,7 +117,6 @@ export const styles = stylex.create({
     borderRightStyle: 'solid',
     borderRightColor: colors.border,
     overflowY: 'auto',
-    overscrollBehavior: 'contain',
     height: '100%',
     '@media (max-width: 1100px)': {
       position: 'fixed',
@@ -356,14 +355,12 @@ export const styles = stylex.create({
   mainContent: {
     backgroundColor: colors.paper,
     overflowY: 'auto',
-    overscrollBehavior: 'contain',
     height: '100%',
     paddingBlock: '2.25rem',
     paddingInline: '2.5rem',
     '@media (max-width: 1100px)': {
       height: 'auto',
       overflowY: 'visible',
-      overscrollBehavior: 'auto',
       paddingBlock: '1.5rem',
       paddingInline: '1.25rem',
     },
@@ -1263,7 +1260,6 @@ export const styles = stylex.create({
     backgroundColor: colors.mist,
     color: colors.textDark,
     overflowY: 'auto',
-    overscrollBehavior: 'contain',
     height: '100%',
     borderLeftWidth: 1,
     borderLeftStyle: 'solid',
@@ -1273,7 +1269,6 @@ export const styles = stylex.create({
     '@media (max-width: 1100px)': {
       height: 'auto',
       overflowY: 'visible',
-      overscrollBehavior: 'auto',
       borderLeftWidth: 0,
       borderTopWidth: 1,
       borderTopStyle: 'solid',
