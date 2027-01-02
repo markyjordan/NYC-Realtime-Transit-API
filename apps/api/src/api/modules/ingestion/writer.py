@@ -119,11 +119,20 @@ class Writer:
         self,
         queue: FetchQueue,
         prepare: Callable[[FetchResult], PublishItem],
+        *,
+        stop: asyncio.Event | None = None,
     ) -> None:
-        """Drain fetch results forever, preparing each batch and publishing it together."""
+        """Drain fetch results, preparing each batch and publishing it together.
+
+        Without a stop event this runs forever. Once the event is set and the
+        queue is empty, every queued item has been published and run returns.
+        """
         while True:
             batch: list[PublishItem] = []
-            prepared = self._prepare(prepare, await queue.get())
+            result = await self._next_result(queue, stop)
+            if result is None:
+                return
+            prepared = self._prepare(prepare, result)
             if prepared is not None:
                 batch.append(prepared)
             while len(batch) < self._max_batch_size:
@@ -139,6 +148,19 @@ class Writer:
             if batch:
                 outcomes = await self.publish_batch(batch)
                 self._schedule_archives(batch, outcomes)
+
+    async def _next_result(
+        self, queue: FetchQueue, stop: asyncio.Event | None
+    ) -> FetchResult | None:
+        if stop is None:
+            return await queue.get()
+        while True:
+            if queue.empty and stop.is_set():
+                return None
+            try:
+                return await asyncio.wait_for(queue.get(), timeout=0.05)
+            except TimeoutError:
+                continue
 
     async def flush_archives(self) -> None:
         if self._archive_tasks:
