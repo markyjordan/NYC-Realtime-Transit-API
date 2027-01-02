@@ -1,6 +1,7 @@
 import hashlib
 import json
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 
 from google.protobuf.message import DecodeError
@@ -203,14 +204,51 @@ def decode_gtfs_rt(payload: bytes) -> tuple[int | None, dict[str, Any]]:
     return (timestamp or None), {"trips": trips, "vehicles": vehicles, "alerts": alerts}
 
 
+def _json_timestamp(payload: object) -> int | None:
+    if not isinstance(payload, dict):
+        return None
+    for key in ("timestamp", "lastUpdated", "updated"):
+        value = payload.get(key)
+        if isinstance(value, bool):
+            continue
+        if isinstance(value, int | float):
+            return int(value)
+        if isinstance(value, str) and value.strip():
+            try:
+                return int(float(value))
+            except ValueError:
+                try:
+                    parsed = datetime.fromisoformat(value)
+                except ValueError:
+                    continue
+                if parsed.tzinfo is None:
+                    parsed = parsed.replace(tzinfo=UTC)
+                return int(parsed.timestamp())
+    return None
+
+
+def decode_elevator_json(payload: bytes) -> tuple[int | None, dict[str, Any]]:
+    try:
+        decoded = json.loads(payload)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise FeedDecodeError(f"invalid elevator json payload: {error}") from error
+    if not isinstance(decoded, dict | list):
+        raise FeedDecodeError("elevator json payload must be an object or array")
+    return _json_timestamp(decoded), {"payload": decoded}
+
+
 def _canonical_json(envelope: dict[str, Any]) -> str:
     return json.dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
 def parse(feed: FeedSpec, payload: bytes) -> ParsedSnapshot:
-    if feed.decoder is not DecoderKind.GTFS_RT:
-        raise FeedDecodeError(f"unsupported decoder for feed {feed.id!r}")
-    feed_timestamp, data = decode_gtfs_rt(payload)
+    match feed.decoder:
+        case DecoderKind.GTFS_RT:
+            feed_timestamp, data = decode_gtfs_rt(payload)
+        case DecoderKind.ELEVATOR_JSON:
+            feed_timestamp, data = decode_elevator_json(payload)
+        case _:
+            raise FeedDecodeError(f"unsupported decoder for feed {feed.id!r}")
 
     envelope = {
         "schemaVersion": SCHEMA_VERSION,
