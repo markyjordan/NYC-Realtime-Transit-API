@@ -164,6 +164,7 @@ class _FeedState:
     spec: FeedSpec
     cadence_seconds: float
     lease: FeedLease
+    breaker: CircuitBreaker
     next_fetch_at: float = float("-inf")
     last_renewed_at: float = 0.0
     last_acquire_attempt_at: float = float("-inf")
@@ -183,6 +184,9 @@ class Poller:
         lease_ttl_seconds: float = DEFAULT_LEASE_TTL_SECONDS,
         lease_retry_seconds: float = DEFAULT_LEASE_RETRY_SECONDS,
         fetch_timeout_seconds: float = DEFAULT_FETCH_TIMEOUT_SECONDS,
+        breaker_failure_threshold: int = DEFAULT_FAILURE_THRESHOLD,
+        breaker_base_backoff_seconds: float = DEFAULT_BASE_BACKOFF_SECONDS,
+        breaker_max_backoff_seconds: float = DEFAULT_MAX_BACKOFF_SECONDS,
         clock: Callable[[], float] = time.time,
         sleeper: Callable[[float], Awaitable[None]] = asyncio.sleep,
         jitter: Callable[[], float] = random.random,
@@ -197,6 +201,9 @@ class Poller:
         self._clock = clock
         self._sleeper = sleeper
         self._jitter = jitter
+        self._breaker_failure_threshold = breaker_failure_threshold
+        self._breaker_base_backoff_seconds = breaker_base_backoff_seconds
+        self._breaker_max_backoff_seconds = breaker_max_backoff_seconds
         self._tasks: list[asyncio.Task[None]] = []
         self._states = {
             spec.id: _FeedState(
@@ -204,6 +211,12 @@ class Poller:
                 cadence_seconds=cadences[spec.id],
                 lease=FeedLease(
                     redis, spec.id, settings.worker_id, ttl_seconds=lease_ttl_seconds
+                ),
+                breaker=CircuitBreaker(
+                    failure_threshold=breaker_failure_threshold,
+                    base_backoff_seconds=breaker_base_backoff_seconds,
+                    max_backoff_seconds=breaker_max_backoff_seconds,
+                    clock=clock,
                 ),
             )
             for spec in feeds
@@ -240,7 +253,11 @@ class Poller:
         while True:
             now = self._clock()
             await self._maintain_lease(state, now)
-            if state.lease.held and now >= state.next_fetch_at:
+            if (
+                state.lease.held
+                and now >= state.next_fetch_at
+                and state.breaker.allows(now)
+            ):
                 await self._attempt_fetch(state)
             delay = self._next_delay(state, self._clock(), heartbeat)
             await self._sleeper(delay)
@@ -270,8 +287,10 @@ class Poller:
             payload = await self._fetch(state.spec)
         except (FetchError, httpx.HTTPError) as error:
             logger.warning("fetch failed for feed %s: %s", state.spec.id, error)
+            state.breaker.record_failure(self._clock())
             state.next_fetch_at = self._clock() + state.cadence_seconds
             return
+        state.breaker.record_success()
         received_at = self._clock()
         result = FetchResult(
             feed=state.spec,
@@ -314,7 +333,10 @@ class Poller:
 
     def _next_delay(self, state: _FeedState, now: float, heartbeat: float) -> float:
         if state.lease.held:
-            candidates = [heartbeat, state.next_fetch_at - now]
+            fetch_delay = state.next_fetch_at - now
+            if state.breaker.state is BreakerState.OPEN and state.breaker.retry_at is not None:
+                fetch_delay = max(fetch_delay, state.breaker.retry_at - now)
+            candidates = [heartbeat, fetch_delay]
         else:
             retry = self._lease_retry_seconds - (now - state.last_acquire_attempt_at)
             candidates = [heartbeat, retry]
