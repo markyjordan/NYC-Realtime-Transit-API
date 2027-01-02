@@ -12,6 +12,7 @@ from api.core.logging import configure_logging
 from api.core.redis import create_redis
 from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.catalog import FEEDS, FeedSpec
+from api.modules.ingestion.gtfs_static import StaticGtfsError, StaticScheduleStore
 from api.modules.ingestion.parser import parse
 from api.modules.ingestion.poller import (
     DEFAULT_FETCH_TIMEOUT_SECONDS,
@@ -20,7 +21,6 @@ from api.modules.ingestion.poller import (
     FetchResult,
     Poller,
 )
-from api.modules.ingestion.static import StaticGtfsError, StaticScheduleStore
 from api.modules.ingestion.writer import (
     DEFAULT_MAX_BATCH_SIZE,
     DEFAULT_MAX_BATCH_WAIT_SECONDS,
