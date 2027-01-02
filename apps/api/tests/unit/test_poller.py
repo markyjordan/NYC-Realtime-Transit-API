@@ -5,7 +5,7 @@ import httpx
 import pytest
 from redis.asyncio import Redis
 
-from api.config import Settings
+from api.core.config import Settings
 from api.modules.ingestion.catalog import FeedSpec, require_feed
 from api.modules.ingestion.lease import lease_key
 from api.modules.ingestion.poller import (

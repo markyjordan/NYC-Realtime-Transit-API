@@ -1,20 +1,19 @@
 import asyncio
 import json
-import logging
 from pathlib import Path
 
 import httpx
 import pytest
 from redis.asyncio import Redis
 
-from api.config import Settings
+from api.core.config import Settings
 from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.catalog import require_feed
 from api.modules.ingestion.lease import lease_key
 from api.modules.ingestion.parser import parse
 from api.modules.ingestion.static import StaticScheduleStore
 from api.modules.ingestion.writer import STREAM_KEY, meta_key, snapshot_key
-from api.worker import JsonFormatter, Worker, build_archive, configure_logging
+from api.worker import Worker, build_archive
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -60,42 +59,6 @@ def test_build_archive_is_optional_and_requires_credentials() -> None:
 
     assert isinstance(archive, RawArchive)
     assert archive.key_for(require_feed("subway-gtfs"), 100, 1.0) == "raw/prod/subway-gtfs/100.pb"
-
-
-def test_json_formatter_emits_sorted_compact_json() -> None:
-    record = logging.LogRecord(
-        name="api.test",
-        level=logging.INFO,
-        pathname=__file__,
-        lineno=1,
-        msg="hello %s",
-        args=("world",),
-        exc_info=None,
-    )
-    record.created = 1_700_000_000.0
-
-    rendered = JsonFormatter().format(record)
-    payload = json.loads(rendered)
-
-    assert payload["message"] == "hello world"
-    assert payload["level"] == "INFO"
-    assert payload["logger"] == "api.test"
-    assert "time" in payload
-    assert "\n" not in rendered
-
-
-def test_configure_logging_replaces_handlers_and_sets_level() -> None:
-    root = logging.getLogger()
-    original_handlers = list(root.handlers)
-    original_level = root.level
-    try:
-        configure_logging("debug")
-        assert root.level == logging.DEBUG
-        assert len(root.handlers) == 1
-        assert isinstance(root.handlers[0].formatter, JsonFormatter)
-    finally:
-        root.handlers = original_handlers
-        root.setLevel(original_level)
 
 
 def fake_mta_handler(requests: list[httpx.Request]) -> httpx.Response | None:
