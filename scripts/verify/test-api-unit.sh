@@ -11,4 +11,4 @@ if ! find tests/unit -type f -name 'test_*.py' -print -quit | grep -q .; then
 fi
 
 require_cmd uv
-exec uv run --with pytest pytest tests/unit
+exec uv run pytest tests/unit
