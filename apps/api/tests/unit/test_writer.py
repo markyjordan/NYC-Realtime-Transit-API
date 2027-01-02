@@ -1,4 +1,5 @@
 import asyncio
+import hashlib
 import json
 from collections.abc import Callable
 
@@ -64,6 +65,14 @@ def make_writer(redis_client: Redis, **kwargs: object) -> Writer:
 async def stream_events(redis_client: Redis) -> list[dict[str, object]]:
     entries = await redis_client.xrange(STREAM_KEY)
     return [json.loads(fields["event"]) for _, fields in entries]
+
+
+def test_snapshot_etag_hashes_utf8_body() -> None:
+    body = '{"feed":"subway-gtfs","data":{"name":"Café"}}'
+
+    assert snapshot_etag(body) == "sha256:" + hashlib.sha256(
+        body.encode("utf-8")
+    ).hexdigest()
 
 
 def test_writer_validates_its_bounds() -> None:
