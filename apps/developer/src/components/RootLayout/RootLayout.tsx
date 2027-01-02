@@ -1,6 +1,6 @@
 import * as stylex from '@stylexjs/stylex'
 import { Outlet, ScrollRestoration, useLocation } from 'react-router'
-import { useNormalizeUserName } from '../../hooks/useNormalizeUserName'
+import { useNormalizedUserName } from '../../hooks/useNormalizedUserName'
 import { colors } from '../../styles/tokens.stylex'
 import Footer from '../Footer/Footer'
 import Header from '../Header/Header'
@@ -20,7 +20,7 @@ const styles = stylex.create({
 })
 
 export default function RootLayout() {
-  useNormalizeUserName()
+  useNormalizedUserName()
   const location = useLocation()
   const isGetStartedPage =
     location.pathname === '/get-started' ||

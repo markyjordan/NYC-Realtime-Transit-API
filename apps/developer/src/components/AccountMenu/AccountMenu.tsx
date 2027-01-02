@@ -3,7 +3,7 @@ import * as stylex from '@stylexjs/stylex'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import { getAccountLabel } from '../../hooks/useAccountLabel'
-import { normalizeName } from '../../hooks/useNormalizeUserName'
+import { normalizeName } from '../../hooks/useNormalizedUserName'
 import { colors } from '../../styles/tokens.stylex'
 import Icon from '../Icon/Icon'
 

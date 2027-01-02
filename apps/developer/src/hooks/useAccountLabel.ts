@@ -1,5 +1,5 @@
 import { useUser } from '@clerk/react'
-import { normalizeName } from './useNormalizeUserName'
+import { normalizeName } from './useNormalizedUserName'
 
 type ClerkUser = ReturnType<typeof useUser>['user']
 
