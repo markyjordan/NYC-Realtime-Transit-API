@@ -6,9 +6,9 @@ import MethodBadge from '../../components/MethodBadge/MethodBadge'
 import {
   API_BASE_URL,
   API_VERSION,
-  AUTHENTICATION_ITEM_ID,
   DEFAULT_ACTIVE_ITEM,
   FORMAT_LABELS,
+  GET_STARTED_ITEM_ID,
   leftSidebarNavigation,
   OVERVIEW_ITEM_ID,
   REQUEST_FORMATS,
@@ -339,7 +339,7 @@ function Documentation() {
   const [baseUrlCopied, showBaseUrlCopied] = useCopyFeedback()
 
   const isOverview = activeItem === OVERVIEW_ITEM_ID
-  const isAuthentication = activeItem === AUTHENTICATION_ITEM_ID
+  const isGetStarted = activeItem === GET_STARTED_ITEM_ID
   const selectedRouteMeta = getRouteMetadata(activeItem)
 
   const [previousActiveItem, setPreviousActiveItem] = useState(activeItem)
@@ -523,8 +523,8 @@ function Documentation() {
 
   const mobileNavLabel = isOverview
     ? 'Overview'
-    : isAuthentication
-      ? 'Authentication'
+    : isGetStarted
+      ? 'Get Started'
       : selectedRouteMeta
         ? `${selectedRouteMeta.method} ${selectedRouteMeta.path}`
         : 'Documentation'
@@ -793,23 +793,23 @@ function Documentation() {
                     </Link>
                     <button
                       type="button"
-                      onClick={() => handleSelect(AUTHENTICATION_ITEM_ID)}
+                      onClick={() => handleSelect(GET_STARTED_ITEM_ID)}
                       {...stylex.props(
                         styles.overviewSecondaryButton,
                         styles.overviewSecondaryButtonHoverable,
                       )}
                     >
-                      Read authentication guide
+                      Read Get Started guide
                     </button>
                   </div>
                 </div>
               </section>
             </article>
-          ) : isAuthentication ? (
+          ) : isGetStarted ? (
             <article {...stylex.props(styles.endpointArticle)}>
               <header {...stylex.props(styles.endpointHeader)}>
                 <div {...stylex.props(styles.articleEyebrow)}>API Reference</div>
-                <h1 {...stylex.props(styles.endpointTitle)}>Authentication</h1>
+                <h1 {...stylex.props(styles.endpointTitle)}>Get Started</h1>
                 <div {...stylex.props(styles.endpointBadges, styles.blockGap)}>
                   <span {...stylex.props(styles.badge)}>Bearer token</span>
                   <span {...stylex.props(styles.badge)}>API keys</span>
@@ -1461,7 +1461,7 @@ function Documentation() {
                 </div>
               </section>
             </aside>
-          ) : isAuthentication ? (
+          ) : isGetStarted ? (
             <aside {...stylex.props(styles.playground)} aria-label="Authentication examples">
               <section>
                 <h2 {...stylex.props(styles.playgroundTitle)}>Authenticated request</h2>

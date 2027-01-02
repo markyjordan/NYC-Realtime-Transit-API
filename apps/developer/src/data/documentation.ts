@@ -32,7 +32,7 @@ export type NavSection =
     }
 
 export const OVERVIEW_ITEM_ID = 'left-api-reference-overview'
-export const AUTHENTICATION_ITEM_ID = 'left-api-reference-authentication'
+export const GET_STARTED_ITEM_ID = 'left-api-reference-get-started'
 export const DEFAULT_ACTIVE_ITEM = OVERVIEW_ITEM_ID
 
 export const leftSidebarNavigation = [
@@ -47,8 +47,8 @@ export const leftSidebarNavigation = [
         type: 'link',
       },
       {
-        id: AUTHENTICATION_ITEM_ID,
-        label: 'Authentication',
+        id: GET_STARTED_ITEM_ID,
+        label: 'Get Started',
         type: 'link',
       },
     ],
