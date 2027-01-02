@@ -6,16 +6,20 @@ from collections.abc import Callable
 import pytest
 from redis.asyncio import Redis
 
-from api.modules.ingestion.catalog import require_feed
-from api.modules.ingestion.lease import lease_key
 from api.modules.ingestion.parser import FeedDecodeError, ParsedSnapshot
-from api.modules.ingestion.poller import FetchQueue, FetchResult
+from api.modules.ingestion.poller import (
+    FetchQueue,
+    FetchResult,
+    lease_key,
+    require_feed,
+)
 from api.modules.ingestion.writer import (
     STREAM_KEY,
     PublishItem,
     PublishOutcome,
     Writer,
     meta_key,
+    snapshot_etag,
     snapshot_key,
 )
 
@@ -38,10 +42,7 @@ def make_snapshot(
         sort_keys=True,
         separators=(",", ":"),
     )
-    etag = "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
-    return ParsedSnapshot(
-        feed=feed_id, feed_timestamp=feed_timestamp, etag=etag, body=body
-    )
+    return ParsedSnapshot(feed=feed_id, feed_timestamp=feed_timestamp, body=body)
 
 
 async def grant_lease(redis_client: Redis, feed_id: str, token: str = "tok") -> None:
@@ -66,6 +67,14 @@ async def stream_events(redis_client: Redis) -> list[dict[str, object]]:
     return [json.loads(fields["event"]) for _, fields in entries]
 
 
+def test_snapshot_etag_hashes_utf8_body() -> None:
+    body = '{"feed":"subway-gtfs","data":{"name":"Café"}}'
+
+    assert snapshot_etag(body) == "sha256:" + hashlib.sha256(
+        body.encode("utf-8")
+    ).hexdigest()
+
+
 def test_writer_validates_its_bounds() -> None:
     with pytest.raises(ValueError, match="snapshot ttl"):
         Writer(object(), snapshot_ttl_seconds=0)  # type: ignore[arg-type]
@@ -84,6 +93,7 @@ async def test_publish_writes_snapshot_meta_and_one_stream_event(
 ) -> None:
     await grant_lease(redis_client, "subway-gtfs")
     snapshot = make_snapshot()
+    etag = snapshot_etag(snapshot.body)
 
     outcome = await make_writer(redis_client).publish(item(snapshot))
 
@@ -91,7 +101,7 @@ async def test_publish_writes_snapshot_meta_and_one_stream_event(
     assert await redis_client.get(snapshot_key("subway-gtfs")) == snapshot.body
     assert await redis_client.hgetall(meta_key("subway-gtfs")) == {
         "timestamp": "100",
-        "etag": snapshot.etag,
+        "etag": etag,
         "ingestedAt": "5000.0",
         "receivedAt": "4999.0",
     }
@@ -106,7 +116,7 @@ async def test_publish_writes_snapshot_meta_and_one_stream_event(
             "feedTimestamp": 100,
             "receivedAt": 4999.0,
             "ingestedAt": 5000.0,
-            "etag": snapshot.etag,
+            "etag": etag,
             "rawKey": None,
         }
     ]

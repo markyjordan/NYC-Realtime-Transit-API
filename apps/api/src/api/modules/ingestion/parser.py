@@ -1,4 +1,3 @@
-import hashlib
 import json
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -7,8 +6,8 @@ from typing import Any
 from google.protobuf.message import DecodeError
 from google.transit import gtfs_realtime_pb2 as rt
 
-from api.modules.ingestion.catalog import DecoderKind, FeedSpec
-from api.modules.ingestion.static import RouteInfo, StaticIndex, StopInfo, TripInfo
+from api.modules.ingestion.gtfs_static import RouteInfo, StaticIndex, StopInfo, TripInfo
+from api.modules.ingestion.poller import DecoderKind, FeedSpec
 
 SCHEMA_VERSION = 1
 
@@ -21,7 +20,6 @@ class FeedDecodeError(ValueError):
 class ParsedSnapshot:
     feed: str
     feed_timestamp: int | None
-    etag: str
     body: str
 
 
@@ -320,10 +318,7 @@ def _assemble(feed: FeedSpec, feed_timestamp: int | None, data: dict[str, Any]) 
         "data": data,
     }
     body = _canonical_json(envelope)
-    etag = "sha256:" + hashlib.sha256(body.encode("utf-8")).hexdigest()
-    return ParsedSnapshot(
-        feed=feed.id, feed_timestamp=feed_timestamp, etag=etag, body=body
-    )
+    return ParsedSnapshot(feed=feed.id, feed_timestamp=feed_timestamp, body=body)
 
 
 def parse(

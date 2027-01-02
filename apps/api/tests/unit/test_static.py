@@ -4,7 +4,7 @@ import zipfile
 import httpx
 import pytest
 
-from api.modules.ingestion.static import (
+from api.modules.ingestion.gtfs_static import (
     STATIC_SOURCES,
     StaticGtfsError,
     StaticScheduleStore,

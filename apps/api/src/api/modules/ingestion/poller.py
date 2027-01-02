@@ -1,9 +1,12 @@
 import asyncio
 import logging
+import math
 import random
+import re
+import secrets
 import time
 from collections import deque
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -11,13 +14,6 @@ import httpx
 from redis.asyncio import Redis
 
 from api.core.config import Settings
-from api.modules.ingestion.catalog import (
-    FEEDS,
-    ApiKeyKind,
-    FeedSpec,
-    resolve_cadences,
-)
-from api.modules.ingestion.lease import FeedLease
 
 logger = logging.getLogger(__name__)
 
@@ -29,6 +25,227 @@ JITTER_FRACTION = 0.1
 DEFAULT_FAILURE_THRESHOLD = 3
 DEFAULT_BASE_BACKOFF_SECONDS = 30.0
 DEFAULT_MAX_BACKOFF_SECONDS = 300.0
+
+
+_FEED_ID_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+_MTA_DATA_BASE = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds"
+_BUS_TIME_BASE = "https://gtfsrt.prod.obanyc.com"
+
+SUBWAY_CADENCE_SECONDS = 15.0
+RAIL_CADENCE_SECONDS = 15.0
+BUS_CADENCE_SECONDS = 30.0
+ALERTS_CADENCE_SECONDS = 60.0
+ELEVATOR_CADENCE_SECONDS = 60.0
+
+
+class FeedGroup(StrEnum):
+    SUBWAY = "subway"
+    RAIL = "rail"
+    BUS = "bus"
+    ALERTS = "alerts"
+    ELEVATORS = "elevators"
+
+
+class DecoderKind(StrEnum):
+    GTFS_RT = "gtfs-rt"
+    ELEVATOR_JSON = "elevator-json"
+
+
+class ApiKeyKind(StrEnum):
+    NONE = "none"
+    SUBWAY = "subway"
+    BUS = "bus"
+
+
+@dataclass(frozen=True, slots=True)
+class FeedSpec:
+    id: str
+    group: FeedGroup
+    url: str
+    decoder: DecoderKind
+    api_key: ApiKeyKind = ApiKeyKind.NONE
+    cadence_seconds: float = SUBWAY_CADENCE_SECONDS
+
+    def __post_init__(self) -> None:
+        if not _FEED_ID_PATTERN.fullmatch(self.id):
+            raise ValueError(f"invalid feed id: {self.id!r}")
+        if not self.url.startswith("https://"):
+            raise ValueError(f"feed {self.id!r} must use an https url")
+        if not math.isfinite(self.cadence_seconds) or self.cadence_seconds <= 0:
+            raise ValueError(f"feed {self.id!r} must have a positive cadence")
+
+
+def _subway(feed_id: str, path: str, *, cadence: float = SUBWAY_CADENCE_SECONDS) -> FeedSpec:
+    return FeedSpec(
+        id=feed_id,
+        group=FeedGroup.SUBWAY,
+        url=f"{_MTA_DATA_BASE}/nyct%2F{path}",
+        decoder=DecoderKind.GTFS_RT,
+        api_key=ApiKeyKind.SUBWAY,
+        cadence_seconds=cadence,
+    )
+
+
+def _rail(feed_id: str, path: str) -> FeedSpec:
+    return FeedSpec(
+        id=feed_id,
+        group=FeedGroup.RAIL,
+        url=f"{_MTA_DATA_BASE}/{path}",
+        decoder=DecoderKind.GTFS_RT,
+        api_key=ApiKeyKind.SUBWAY,
+        cadence_seconds=RAIL_CADENCE_SECONDS,
+    )
+
+
+def _bus(feed_id: str, path: str) -> FeedSpec:
+    return FeedSpec(
+        id=feed_id,
+        group=FeedGroup.BUS,
+        url=f"{_BUS_TIME_BASE}/{path}",
+        decoder=DecoderKind.GTFS_RT,
+        api_key=ApiKeyKind.BUS,
+        cadence_seconds=BUS_CADENCE_SECONDS,
+    )
+
+
+FEEDS: tuple[FeedSpec, ...] = (
+    _subway("subway-gtfs", "gtfs"),
+    _subway("subway-ace", "gtfs-ace"),
+    _subway("subway-bdfm", "gtfs-bdfm"),
+    _subway("subway-nqrw", "gtfs-nqrw"),
+    _subway("subway-l", "gtfs-l"),
+    _subway("subway-si", "gtfs-si"),
+    _rail("lirr", "lirr%2Fgtfs-lirr"),
+    _rail("metro-north", "mnr%2Fgtfs-mnr"),
+    _bus("bus-trip-updates", "tripUpdates"),
+    _bus("bus-vehicle-positions", "vehiclePositions"),
+    _bus("bus-alerts", "alerts"),
+    FeedSpec(
+        id="service-alerts",
+        group=FeedGroup.ALERTS,
+        url=f"{_MTA_DATA_BASE}/camsys%2Falerts",
+        decoder=DecoderKind.GTFS_RT,
+        api_key=ApiKeyKind.SUBWAY,
+        cadence_seconds=ALERTS_CADENCE_SECONDS,
+    ),
+    FeedSpec(
+        id="elevator-outages",
+        group=FeedGroup.ELEVATORS,
+        url=f"{_MTA_DATA_BASE}/camsys%2Felevator",
+        decoder=DecoderKind.ELEVATOR_JSON,
+        api_key=ApiKeyKind.SUBWAY,
+        cadence_seconds=ELEVATOR_CADENCE_SECONDS,
+    ),
+)
+
+
+def feeds_by_id() -> dict[str, FeedSpec]:
+    return {feed.id: feed for feed in FEEDS}
+
+
+def require_feed(feed_id: str) -> FeedSpec:
+    try:
+        return feeds_by_id()[feed_id]
+    except KeyError:
+        raise KeyError(f"unknown feed id: {feed_id!r}") from None
+
+
+def resolve_cadences(overrides: Mapping[str, float]) -> dict[str, float]:
+    """Return each feed's effective poll cadence, applying validated overrides."""
+    cadences = {feed.id: feed.cadence_seconds for feed in FEEDS}
+    for feed_id, seconds in overrides.items():
+        if feed_id not in cadences:
+            raise KeyError(f"cadence override targets unknown feed id: {feed_id!r}")
+        if not math.isfinite(seconds) or seconds <= 0:
+            raise ValueError(f"cadence for {feed_id!r} must be a positive number")
+        cadences[feed_id] = float(seconds)
+    return cadences
+
+
+_RENEW_SCRIPT = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+    return redis.call('pexpire', KEYS[1], ARGV[2])
+end
+return 0
+"""
+
+_RELEASE_SCRIPT = """
+if redis.call('get', KEYS[1]) == ARGV[1] then
+    return redis.call('del', KEYS[1])
+end
+return 0
+"""
+
+
+def lease_key(feed_id: str) -> str:
+    return f"lock:feed:{feed_id}"
+
+
+class FeedLease:
+    """Token-fenced Redis lease granting one worker the right to fetch a feed."""
+
+    def __init__(
+        self,
+        client: Redis,
+        feed_id: str,
+        owner: str,
+        ttl_seconds: float = DEFAULT_LEASE_TTL_SECONDS,
+    ) -> None:
+        if ttl_seconds <= 0:
+            raise ValueError("lease ttl must be positive")
+        self._client = client
+        self.feed_id = feed_id
+        self.key = lease_key(feed_id)
+        self._owner = owner
+        self._ttl_ms = max(1, int(ttl_seconds * 1000))
+        self._token: str | None = None
+        self._lost = asyncio.Event()
+
+    @property
+    def token(self) -> str | None:
+        return self._token
+
+    @property
+    def held(self) -> bool:
+        return self._token is not None
+
+    @property
+    def lost(self) -> bool:
+        return self._lost.is_set()
+
+    async def wait_lost(self) -> None:
+        await self._lost.wait()
+
+    async def acquire(self) -> bool:
+        token = f"{self._owner}:{secrets.token_hex(8)}"
+        acquired = await self._client.set(self.key, token, nx=True, px=self._ttl_ms)
+        if not acquired:
+            return False
+        self._token = token
+        self._lost.clear()
+        return True
+
+    async def renew(self) -> bool:
+        token = self._token
+        if token is None:
+            return False
+        renewed = await self._client.eval(_RENEW_SCRIPT, 1, self.key, token, self._ttl_ms)
+        if not renewed:
+            self._mark_lost()
+            return False
+        return True
+
+    async def release(self) -> bool:
+        token = self._token
+        if token is None:
+            return False
+        released = await self._client.eval(_RELEASE_SCRIPT, 1, self.key, token)
+        self._token = None
+        return bool(released)
+
+    def _mark_lost(self) -> None:
+        self._token = None
+        self._lost.set()
 
 
 @dataclass(frozen=True, slots=True)

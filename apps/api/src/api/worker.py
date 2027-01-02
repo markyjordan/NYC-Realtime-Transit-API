@@ -10,23 +10,24 @@ from redis.asyncio import Redis
 from api.core.config import Settings
 from api.core.logging import configure_logging
 from api.core.redis import create_redis
-from api.modules.ingestion.archive import RawArchive
-from api.modules.ingestion.catalog import FEEDS, FeedSpec
+from api.modules.ingestion.gtfs_static import StaticGtfsError, StaticScheduleStore
 from api.modules.ingestion.parser import parse
 from api.modules.ingestion.poller import (
     DEFAULT_FETCH_TIMEOUT_SECONDS,
     DEFAULT_LEASE_RETRY_SECONDS,
     DEFAULT_LEASE_TTL_SECONDS,
+    FEEDS,
+    FeedSpec,
     FetchResult,
     Poller,
 )
-from api.modules.ingestion.static import StaticGtfsError, StaticScheduleStore
 from api.modules.ingestion.writer import (
     DEFAULT_MAX_BATCH_SIZE,
     DEFAULT_MAX_BATCH_WAIT_SECONDS,
     DEFAULT_META_TTL_SECONDS,
     DEFAULT_SNAPSHOT_TTL_SECONDS,
     PublishItem,
+    RawArchive,
     Writer,
 )
 

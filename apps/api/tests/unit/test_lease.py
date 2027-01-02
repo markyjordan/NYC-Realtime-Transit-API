@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from redis.asyncio import Redis
 
-from api.modules.ingestion.lease import FeedLease, lease_key
+from api.modules.ingestion.poller import FeedLease, lease_key
 
 
 def make_lease(

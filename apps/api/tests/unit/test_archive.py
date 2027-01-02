@@ -1,17 +1,18 @@
 import asyncio
-import hashlib
 import json
 
 import pytest
 from botocore.exceptions import ClientError
 from redis.asyncio import Redis
 
-from api.modules.ingestion.archive import RawArchive
-from api.modules.ingestion.catalog import require_feed
-from api.modules.ingestion.lease import lease_key
 from api.modules.ingestion.parser import ParsedSnapshot
-from api.modules.ingestion.poller import FetchQueue, FetchResult
-from api.modules.ingestion.writer import STREAM_KEY, PublishItem, Writer
+from api.modules.ingestion.poller import (
+    FetchQueue,
+    FetchResult,
+    lease_key,
+    require_feed,
+)
+from api.modules.ingestion.writer import STREAM_KEY, PublishItem, RawArchive, Writer
 
 CLOCK = 5000.0
 
@@ -132,12 +133,7 @@ def make_snapshot(feed_id: str, feed_timestamp: int) -> ParsedSnapshot:
         sort_keys=True,
         separators=(",", ":"),
     )
-    return ParsedSnapshot(
-        feed=feed_id,
-        feed_timestamp=feed_timestamp,
-        etag="sha256:" + hashlib.sha256(body.encode()).hexdigest(),
-        body=body,
-    )
+    return ParsedSnapshot(feed=feed_id, feed_timestamp=feed_timestamp, body=body)
 
 
 async def wait_for(predicate: object, *, timeout: float = 2.0) -> None:
