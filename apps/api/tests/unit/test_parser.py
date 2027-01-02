@@ -7,6 +7,7 @@ from google.transit import gtfs_realtime_pb2 as rt
 
 from api.modules.ingestion.catalog import DecoderKind, FeedGroup, FeedSpec, require_feed
 from api.modules.ingestion.parser import FeedDecodeError, parse
+from api.modules.ingestion.static import RouteInfo, StaticIndex, StopInfo, TripInfo
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
@@ -133,6 +134,141 @@ def test_elevator_timestamp_extraction(payload: object, expected: int | None) ->
 
     assert snapshot.feed_timestamp == expected
     assert json.loads(snapshot.body)["data"] == {"payload": payload}
+
+
+STATIC_INDEX = StaticIndex(
+    routes={
+        "A": RouteInfo("A", "A", "8 Avenue Express", "0039A6", "FFFFFF", 1),
+        "M10": RouteInfo("M10", "M10", "Harlem", None, None, 3),
+        "1": RouteInfo("1", "1", "Broadway-7 Avenue Local", "EE352E", "FFFFFF", 1),
+    },
+    trips={
+        "A-20231114-001": TripInfo("A-20231114-001", "A", 0, "Inwood-207 St"),
+        "M10-001": TripInfo("M10-001", "M10", 1, "Harlem 147 St"),
+        "1-001": TripInfo("1-001", "1", 0, "South Ferry"),
+    },
+    stops={
+        "A32N": StopInfo("A32N", "34 St-Penn Station", "A32", 40.752, -73.993, 0),
+        "A40N": StopInfo("A40N", "42 St-Port Authority", "A40", 40.757, -73.99, 0),
+        "S31N": StopInfo("S31N", "St George", None, 40.643, -74.073, 0),
+        "405234": StopInfo("405234", "5 Av/59 St", None, 40.764, -73.974, 0),
+        "127N": StopInfo("127N", "Times Sq-42 St", "127", 40.755, -73.987, 0),
+    },
+)
+
+
+def test_subway_trips_gain_route_and_station_details() -> None:
+    snapshot = parse(
+        require_feed("subway-gtfs"), fixture("gtfs_subway.pb"), STATIC_INDEX
+    )
+    data = json.loads(snapshot.body)["data"]
+
+    first = data["trips"][0]
+    assert first["trip"]["route"] == {
+        "id": "A",
+        "shortName": "A",
+        "longName": "8 Avenue Express",
+        "color": "0039A6",
+        "textColor": "FFFFFF",
+    }
+    assert first["trip"]["headsign"] == "Inwood-207 St"
+    assert first["stops"][0]["stop"] == {
+        "id": "A32N",
+        "name": "34 St-Penn Station",
+        "parentStation": "A32",
+    }
+    assert first["stops"][1]["stop"]["name"] == "42 St-Port Authority"
+
+
+def test_unknown_route_is_left_without_a_route_document() -> None:
+    snapshot = parse(
+        require_feed("subway-gtfs"), fixture("gtfs_subway.pb"), STATIC_INDEX
+    )
+    data = json.loads(snapshot.body)["data"]
+
+    second = data["trips"][1]
+    assert second["trip"]["routeId"] == "SI"
+    assert "route" not in second["trip"]
+    assert second["stops"][0]["stopId"] == "S31N"
+    assert "stop" in second["stops"][0]
+
+
+def test_static_trip_fills_absent_route_direction_and_headsign() -> None:
+    message = rt.FeedMessage()
+    message.header.gtfs_realtime_version = "2.0"
+    message.header.timestamp = 1700000000
+    entity = message.entity.add()
+    entity.id = "bare"
+    entity.trip_update.trip.trip_id = "A-20231114-001"
+
+    snapshot = parse(require_feed("subway-gtfs"), message.SerializeToString(), STATIC_INDEX)
+    trip = json.loads(snapshot.body)["data"]["trips"][0]["trip"]
+
+    assert trip["routeId"] == "A"
+    assert trip["directionId"] == 0
+    assert trip["headsign"] == "Inwood-207 St"
+    assert trip["route"]["id"] == "A"
+
+
+def test_route_without_colours_omits_them() -> None:
+    snapshot = parse(
+        require_feed("bus-vehicle-positions"),
+        fixture("gtfs_bus_vehicles.pb"),
+        STATIC_INDEX,
+    )
+    vehicle = json.loads(snapshot.body)["data"]["vehicles"][0]
+
+    assert vehicle["trip"]["headsign"] == "Harlem 147 St"
+    assert vehicle["trip"]["route"] == {"id": "M10", "shortName": "M10", "longName": "Harlem"}
+    assert vehicle["stop"] == {"id": "405234", "name": "5 Av/59 St"}
+
+
+def test_alert_selectors_resolve_routes_stops_and_trips() -> None:
+    snapshot = parse(
+        require_feed("service-alerts"), fixture("gtfs_alerts.pb"), STATIC_INDEX
+    )
+    selector = json.loads(snapshot.body)["data"]["alerts"][0]["informedEntities"][0]
+
+    assert selector["route"]["longName"] == "Broadway-7 Avenue Local"
+    assert selector["stop"] == {
+        "id": "127N",
+        "name": "Times Sq-42 St",
+        "parentStation": "127",
+    }
+    assert selector["trip"]["routeId"] == "1"
+    assert selector["trip"]["headsign"] == "South Ferry"
+    assert selector["trip"]["route"]["id"] == "1"
+
+
+def test_enrichment_changes_the_body_and_its_etag() -> None:
+    raw = parse(require_feed("subway-gtfs"), fixture("gtfs_subway.pb"))
+    enriched = parse(
+        require_feed("subway-gtfs"), fixture("gtfs_subway.pb"), STATIC_INDEX
+    )
+
+    assert enriched.body != raw.body
+    assert enriched.etag == "sha256:" + hashlib.sha256(
+        enriched.body.encode("utf-8")
+    ).hexdigest()
+    assert enriched.etag != raw.etag
+
+
+def test_empty_index_leaves_snapshot_byte_identical() -> None:
+    raw = parse(require_feed("subway-gtfs"), fixture("gtfs_subway.pb"))
+    with_empty_index = parse(
+        require_feed("subway-gtfs"), fixture("gtfs_subway.pb"), StaticIndex()
+    )
+
+    assert with_empty_index == raw
+
+
+def test_elevator_feed_is_unaffected_by_static_index() -> None:
+    raw = parse(require_feed("elevator-outages"), fixture("elevators.json"))
+    enriched = parse(
+        require_feed("elevator-outages"), fixture("elevators.json"), STATIC_INDEX
+    )
+
+    assert enriched == raw
 
 
 def test_changed_content_changes_the_etag() -> None:
