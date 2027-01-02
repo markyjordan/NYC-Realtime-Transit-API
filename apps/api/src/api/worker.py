@@ -9,6 +9,7 @@ from redis.asyncio import Redis
 
 from api.core.config import Settings
 from api.core.logging import configure_logging
+from api.core.redis import create_redis
 from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.catalog import FEEDS, FeedSpec
 from api.modules.ingestion.parser import parse
@@ -194,7 +195,7 @@ async def run_worker(settings: Settings) -> None:
     for sig in (signal.SIGINT, signal.SIGTERM):
         loop.add_signal_handler(sig, stop.set)
     async with httpx.AsyncClient() as client:
-        redis = Redis.from_url(settings.redis_url, decode_responses=True)
+        redis = create_redis(settings)
         try:
             worker = Worker(settings, client=client, redis=redis)
             await worker.run(stop)
