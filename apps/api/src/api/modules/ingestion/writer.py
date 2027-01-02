@@ -1,3 +1,5 @@
+import asyncio
+import logging
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -6,12 +8,17 @@ from enum import StrEnum
 from redis.asyncio import Redis
 
 from api.modules.ingestion.lease import lease_key
-from api.modules.ingestion.parser import ParsedSnapshot
+from api.modules.ingestion.parser import FeedDecodeError, ParsedSnapshot
+from api.modules.ingestion.poller import FetchQueue, FetchResult
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SNAPSHOT_TTL_SECONDS = 300.0
 DEFAULT_META_TTL_SECONDS = 86_400.0
 STREAM_KEY = "stream:snapshots"
 DEFAULT_STREAM_MAXLEN = 100_000
+DEFAULT_MAX_BATCH_SIZE = 64
+DEFAULT_MAX_BATCH_WAIT_SECONDS = 0.05
 
 _PUBLISH_SCRIPT = """
 local owner = redis.call('GET', KEYS[1])
@@ -75,16 +82,58 @@ class Writer:
         *,
         snapshot_ttl_seconds: float = DEFAULT_SNAPSHOT_TTL_SECONDS,
         meta_ttl_seconds: float = DEFAULT_META_TTL_SECONDS,
+        max_batch_size: int = DEFAULT_MAX_BATCH_SIZE,
+        max_batch_wait_seconds: float = DEFAULT_MAX_BATCH_WAIT_SECONDS,
         clock: Callable[[], float] = time.time,
     ) -> None:
         if snapshot_ttl_seconds <= 0:
             raise ValueError("snapshot ttl must be positive")
         if meta_ttl_seconds <= 0:
             raise ValueError("meta ttl must be positive")
+        if max_batch_size < 1:
+            raise ValueError("batch size must be at least 1")
+        if max_batch_wait_seconds < 0:
+            raise ValueError("batch wait must not be negative")
         self._redis = redis
         self._snapshot_ttl_seconds = snapshot_ttl_seconds
         self._meta_ttl_seconds = meta_ttl_seconds
+        self._max_batch_size = max_batch_size
+        self._max_batch_wait_seconds = max_batch_wait_seconds
         self._clock = clock
+
+    async def run(
+        self,
+        queue: FetchQueue,
+        prepare: Callable[[FetchResult], PublishItem],
+    ) -> None:
+        """Drain fetch results forever, preparing each batch and publishing it together."""
+        while True:
+            batch: list[PublishItem] = []
+            prepared = self._prepare(prepare, await queue.get())
+            if prepared is not None:
+                batch.append(prepared)
+            while len(batch) < self._max_batch_size:
+                try:
+                    result = await asyncio.wait_for(
+                        queue.get(), timeout=self._max_batch_wait_seconds
+                    )
+                except TimeoutError:
+                    break
+                prepared = self._prepare(prepare, result)
+                if prepared is not None:
+                    batch.append(prepared)
+            if batch:
+                await self.publish_batch(batch)
+
+    @staticmethod
+    def _prepare(
+        prepare: Callable[[FetchResult], PublishItem], result: FetchResult
+    ) -> PublishItem | None:
+        try:
+            return prepare(result)
+        except FeedDecodeError as error:
+            logger.warning("skipping undecodable feed %s: %s", result.feed.id, error)
+            return None
 
     async def publish(self, item: PublishItem) -> PublishOutcome:
         outcomes = await self.publish_batch([item])
