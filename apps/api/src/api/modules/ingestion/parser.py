@@ -241,15 +241,7 @@ def _canonical_json(envelope: dict[str, Any]) -> str:
     return json.dumps(envelope, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def parse(feed: FeedSpec, payload: bytes) -> ParsedSnapshot:
-    match feed.decoder:
-        case DecoderKind.GTFS_RT:
-            feed_timestamp, data = decode_gtfs_rt(payload)
-        case DecoderKind.ELEVATOR_JSON:
-            feed_timestamp, data = decode_elevator_json(payload)
-        case _:
-            raise FeedDecodeError(f"unsupported decoder for feed {feed.id!r}")
-
+def _assemble(feed: FeedSpec, feed_timestamp: int | None, data: dict[str, Any]) -> ParsedSnapshot:
     envelope = {
         "schemaVersion": SCHEMA_VERSION,
         "feed": feed.id,
@@ -261,3 +253,14 @@ def parse(feed: FeedSpec, payload: bytes) -> ParsedSnapshot:
     return ParsedSnapshot(
         feed=feed.id, feed_timestamp=feed_timestamp, etag=etag, body=body
     )
+
+
+def parse(feed: FeedSpec, payload: bytes) -> ParsedSnapshot:
+    match feed.decoder:
+        case DecoderKind.GTFS_RT:
+            feed_timestamp, data = decode_gtfs_rt(payload)
+        case DecoderKind.ELEVATOR_JSON:
+            feed_timestamp, data = decode_elevator_json(payload)
+        case _:
+            raise FeedDecodeError(f"unsupported decoder for feed {feed.id!r}")
+    return _assemble(feed, feed_timestamp, data)
