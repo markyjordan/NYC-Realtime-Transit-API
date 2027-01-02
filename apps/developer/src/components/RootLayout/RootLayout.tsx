@@ -1,5 +1,5 @@
 import * as stylex from '@stylexjs/stylex'
-import { Outlet, useLocation } from 'react-router'
+import { Outlet, ScrollRestoration, useLocation } from 'react-router'
 import { useNormalizeUserName } from '../../hooks/useNormalizeUserName'
 import { colors } from '../../styles/tokens.stylex'
 import Footer from '../Footer/Footer'
@@ -29,6 +29,7 @@ export default function RootLayout() {
 
   return (
     <div {...stylex.props(styles.rootLayout)}>
+      <ScrollRestoration />
       {!isGetStartedPage && <Header />}
       <main {...stylex.props(styles.mainContent)}>
         <Outlet />
