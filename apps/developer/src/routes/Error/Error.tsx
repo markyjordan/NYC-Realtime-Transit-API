@@ -100,39 +100,6 @@ const styles = stylex.create({
       },
     },
   },
-  getStartedButton: {
-    display: 'inline-flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.paper,
-    color: colors.textDark,
-    borderWidth: 1,
-    borderStyle: 'solid',
-    borderColor: colors.border,
-    paddingBlock: '0.75rem',
-    paddingInline: '1.5rem',
-    borderRadius: 999,
-    fontSize: '0.98rem',
-    fontWeight: 600,
-    transform: 'scale(1)',
-    transition:
-      'transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease, border-color 160ms ease',
-    ':active': {
-      transform: 'scale(0.97)',
-    },
-  },
-  getStartedButtonHoverable: {
-    '@media (hover: hover) and (pointer: fine)': {
-      backgroundColor: {
-        default: colors.paper,
-        ':hover': colors.mist,
-      },
-      borderColor: {
-        default: colors.border,
-        ':hover': colors.subwayBlue,
-      },
-    },
-  },
 })
 
 function getErrorMessage(error: unknown): string {
@@ -171,12 +138,6 @@ export default function ErrorPage({ notFound = false }: ErrorPageProps) {
           <div {...stylex.props(styles.actions)}>
             <Link to="/" {...stylex.props(styles.homeButton, styles.homeButtonHoverable)}>
               Go back to Home
-            </Link>
-            <Link
-              to="/get-started"
-              {...stylex.props(styles.getStartedButton, styles.getStartedButtonHoverable)}
-            >
-              Get Started
             </Link>
           </div>
         </div>
