@@ -14,6 +14,10 @@ run-api-dev:
 run-api *args:
     @./scripts/ops/run-api.sh "$@"
 
+# Start the ingestion worker.
+run-worker:
+    @./scripts/ops/run-worker.sh
+
 # Format Terraform files.
 fmt-infra:
     @./scripts/ops/fmt-infra.sh

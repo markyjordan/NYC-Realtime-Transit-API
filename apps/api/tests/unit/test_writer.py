@@ -269,6 +269,48 @@ async def wait_for(predicate: Callable[[], object], *, timeout: float = 2.0) -> 
     raise AssertionError("condition not met before timeout")
 
 
+async def test_run_with_stop_already_set_drains_every_queued_item_first(
+    redis_client: Redis,
+) -> None:
+    feeds = [
+        require_feed(feed_id)
+        for feed_id in ("subway-gtfs", "subway-ace", "subway-bdfm")
+    ]
+    for feed in feeds:
+        await grant_lease(redis_client, feed.id)
+    queue = FetchQueue()
+    writer = make_writer(redis_client, max_batch_size=2, max_batch_wait_seconds=0.01)
+
+    for timestamp, feed in enumerate(feeds, start=1):
+        queue.put_nowait(
+            FetchResult(
+                feed=feed,
+                payload=b"x",
+                lease_token="tok",
+                received_at=float(timestamp),
+            )
+        )
+
+    def prepare(result: FetchResult) -> PublishItem:
+        return item(
+            make_snapshot(
+                result.feed.id,
+                feed_timestamp=int(result.received_at),
+                label="x",
+            ),
+            received_at=result.received_at,
+        )
+
+    stop = asyncio.Event()
+    stop.set()
+    await asyncio.wait_for(writer.run(queue, prepare, stop=stop), timeout=2.0)
+
+    assert queue.empty
+    events = await stream_events(redis_client)
+    assert [event["feed"] for event in events] == [feed.id for feed in feeds]
+    assert [event["feedTimestamp"] for event in events] == [1, 2, 3]
+
+
 async def test_run_drains_queue_publishes_batches_and_skips_bad_payloads(
     redis_client: Redis,
 ) -> None:
