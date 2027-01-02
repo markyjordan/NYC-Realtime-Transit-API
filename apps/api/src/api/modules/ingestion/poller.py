@@ -1,11 +1,30 @@
 import asyncio
+import logging
+import random
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
-from api.modules.ingestion.catalog import FeedSpec
+import httpx
+from redis.asyncio import Redis
+
+from api.config import Settings
+from api.modules.ingestion.catalog import (
+    FEEDS,
+    ApiKeyKind,
+    FeedSpec,
+    resolve_cadences,
+)
+from api.modules.ingestion.lease import FeedLease
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_LEASE_TTL_SECONDS = 30.0
+DEFAULT_LEASE_RETRY_SECONDS = 5.0
+DEFAULT_FETCH_TIMEOUT_SECONDS = 5.0
+JITTER_FRACTION = 0.1
 
 DEFAULT_FAILURE_THRESHOLD = 3
 DEFAULT_BASE_BACKOFF_SECONDS = 30.0
@@ -134,3 +153,169 @@ class CircuitBreaker:
             current = self._clock() if now is None else now
             self._retry_at = current + self._backoff
             self._backoff = min(self._backoff * 2, self._max_backoff)
+
+
+class FetchError(Exception):
+    """Raised when a feed cannot be fetched for a reason outside HTTP errors."""
+
+
+@dataclass
+class _FeedState:
+    spec: FeedSpec
+    cadence_seconds: float
+    lease: FeedLease
+    next_fetch_at: float = float("-inf")
+    last_renewed_at: float = 0.0
+    last_acquire_attempt_at: float = float("-inf")
+
+
+class Poller:
+    """Runs one non-overlapping polling loop per feed under a Redis leader lease."""
+
+    def __init__(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        redis: Redis,
+        settings: Settings,
+        feeds: Sequence[FeedSpec] = FEEDS,
+        queue_maxsize: int = 64,
+        lease_ttl_seconds: float = DEFAULT_LEASE_TTL_SECONDS,
+        lease_retry_seconds: float = DEFAULT_LEASE_RETRY_SECONDS,
+        fetch_timeout_seconds: float = DEFAULT_FETCH_TIMEOUT_SECONDS,
+        clock: Callable[[], float] = time.time,
+        sleeper: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        jitter: Callable[[], float] = random.random,
+    ) -> None:
+        cadences = resolve_cadences(settings.cadence_overrides)
+        self._client = client
+        self._settings = settings
+        self._queue = FetchQueue(queue_maxsize)
+        self._lease_ttl_seconds = lease_ttl_seconds
+        self._lease_retry_seconds = lease_retry_seconds
+        self._fetch_timeout_seconds = fetch_timeout_seconds
+        self._clock = clock
+        self._sleeper = sleeper
+        self._jitter = jitter
+        self._tasks: list[asyncio.Task[None]] = []
+        self._states = {
+            spec.id: _FeedState(
+                spec=spec,
+                cadence_seconds=cadences[spec.id],
+                lease=FeedLease(
+                    redis, spec.id, settings.worker_id, ttl_seconds=lease_ttl_seconds
+                ),
+            )
+            for spec in feeds
+        }
+
+    @property
+    def queue(self) -> FetchQueue:
+        return self._queue
+
+    def cadence(self, feed_id: str) -> float:
+        return self._states[feed_id].cadence_seconds
+
+    def start(self) -> None:
+        if self._tasks:
+            raise RuntimeError("poller is already running")
+        self._tasks = [
+            asyncio.create_task(self._run_feed(state), name=f"poller:{state.spec.id}")
+            for state in self._states.values()
+        ]
+
+    async def stop(self) -> None:
+        tasks, self._tasks = self._tasks, []
+        for task in tasks:
+            task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+        await asyncio.gather(
+            *(state.lease.release() for state in self._states.values()),
+            return_exceptions=True,
+        )
+
+    async def _run_feed(self, state: _FeedState) -> None:
+        heartbeat = self._lease_ttl_seconds / 3
+        while True:
+            now = self._clock()
+            await self._maintain_lease(state, now)
+            if state.lease.held and now >= state.next_fetch_at:
+                await self._attempt_fetch(state)
+            delay = self._next_delay(state, self._clock(), heartbeat)
+            await self._sleeper(delay)
+
+    async def _maintain_lease(self, state: _FeedState, now: float) -> None:
+        lease = state.lease
+        if lease.held:
+            if now - state.last_renewed_at < self._lease_ttl_seconds / 3:
+                return
+            if await lease.renew():
+                state.last_renewed_at = now
+            else:
+                logger.warning("lost lease for feed %s", state.spec.id)
+            return
+        if now - state.last_acquire_attempt_at < self._lease_retry_seconds:
+            return
+        state.last_acquire_attempt_at = now
+        if await lease.acquire():
+            state.last_renewed_at = now
+            logger.info("acquired lease for feed %s", state.spec.id)
+
+    async def _attempt_fetch(self, state: _FeedState) -> None:
+        token = state.lease.token
+        if token is None:
+            return
+        try:
+            payload = await self._fetch(state.spec)
+        except (FetchError, httpx.HTTPError) as error:
+            logger.warning("fetch failed for feed %s: %s", state.spec.id, error)
+            state.next_fetch_at = self._clock() + state.cadence_seconds
+            return
+        received_at = self._clock()
+        result = FetchResult(
+            feed=state.spec,
+            payload=payload,
+            lease_token=token,
+            received_at=received_at,
+        )
+        dropped = self._queue.put_nowait(result)
+        if dropped is not None:
+            logger.warning("dropped queued snapshot for feed %s", dropped.feed.id)
+        jitter = self._jitter() * state.cadence_seconds * JITTER_FRACTION
+        state.next_fetch_at = received_at + state.cadence_seconds + jitter
+
+    async def _fetch(self, spec: FeedSpec) -> bytes:
+        headers: dict[str, str] = {}
+        params: dict[str, str] = {}
+        match spec.api_key:
+            case ApiKeyKind.SUBWAY:
+                key = self._settings.mta_subway_api_key
+                if key is None:
+                    raise FetchError("MTA_SUBWAY_API_KEY is not configured")
+                headers["x-api-key"] = key.get_secret_value()
+            case ApiKeyKind.BUS:
+                key = self._settings.mta_bus_api_key
+                if key is None:
+                    raise FetchError("MTA_BUS_API_KEY is not configured")
+                params["key"] = key.get_secret_value()
+            case ApiKeyKind.NONE:
+                pass
+        response = await self._client.get(
+            spec.url,
+            headers=headers,
+            params=params,
+            timeout=self._fetch_timeout_seconds,
+        )
+        response.raise_for_status()
+        if not response.content:
+            raise FetchError("feed returned an empty payload")
+        return response.content
+
+    def _next_delay(self, state: _FeedState, now: float, heartbeat: float) -> float:
+        if state.lease.held:
+            candidates = [heartbeat, state.next_fetch_at - now]
+        else:
+            retry = self._lease_retry_seconds - (now - state.last_acquire_attempt_at)
+            candidates = [heartbeat, retry]
+        return max(0.01, min(candidates))
