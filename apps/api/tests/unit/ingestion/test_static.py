@@ -1,5 +1,6 @@
 import io
 import zipfile
+from pathlib import Path
 
 import httpx
 import pytest
@@ -12,24 +13,12 @@ from api.modules.ingestion.gtfs_static import (
     build_index,
 )
 
-ROUTES_CSV = """\
-route_id,route_short_name,route_long_name,route_color,route_text_color,route_type
-A,A,8 Avenue Express,0039A6,FFFFFF,1
-Q10,Q10,Limited,GGGGGG,not-a-color,bad
-"""
-
-TRIPS_CSV = """\
-route_id,service_id,trip_id,trip_headsign,direction_id
-A,WEEKDAY,A-001,Inwood-207 St,0
-Q10,WEEKDAY,Q10-001,,north
-"""
-
-STOPS_CSV = """\
-stop_id,stop_name,stop_lat,stop_lon,parent_station,location_type
-A32,34 St-Penn Station,40.752, -73.993,,1
-A32N,34 St-Penn Station,40.752,-73.993,A32,
-NOGEO,Some Stop,,,,
-"""
+STATIC_FIXTURES = (
+    Path(__file__).resolve().parents[5] / "tests" / "fixtures" / "gtfs_static"
+)
+ROUTES_CSV = (STATIC_FIXTURES / "routes.txt").read_text(encoding="utf-8")
+TRIPS_CSV = (STATIC_FIXTURES / "trips.txt").read_text(encoding="utf-8")
+STOPS_CSV = (STATIC_FIXTURES / "stops.txt").read_text(encoding="utf-8")
 
 
 def gtfs_zip(

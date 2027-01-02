@@ -19,7 +19,7 @@ from api.modules.ingestion.writer import (
 )
 from api.worker import Worker, build_archive
 
-FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+FIXTURES = Path(__file__).resolve().parents[5] / "tests" / "fixtures" / "gtfs_rt"
 
 FEED_FIXTURES = {
     "subway-gtfs": ("gtfs_subway.pb", "gtfs_subway.snapshot.json"),
