@@ -18,6 +18,10 @@ test-api-unit:
 test-api-contract:
     @./scripts/verify/test-api-contract.sh
 
+# Run API integration tests.
+test-api-integration:
+    @./scripts/verify/test-api-integration.sh
+
 # Run all tests.
 test-all:
     @./scripts/verify/test-all.sh
