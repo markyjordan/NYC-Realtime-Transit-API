@@ -8,7 +8,7 @@ from redis.asyncio import Redis
 from api.core.config import Settings
 from api.modules.ingestion.gtfs_static import StaticScheduleStore
 from api.modules.ingestion.parser import parse
-from api.modules.ingestion.poller import require_feed
+from api.modules.ingestion.poller import FeedLease, lease_key, require_feed
 from api.modules.ingestion.writer import (
     STREAM_KEY,
     meta_key,
@@ -107,3 +107,42 @@ async def test_worker_publishes_recorded_feeds_to_redis(redis_client: Redis) -> 
     ]
     assert {event["feed"] for event in events} == set(FEED_FIXTURES)
     assert all(event["rawKey"] is None for event in events)
+
+
+async def test_worker_shutdown_releases_redis_leases(redis_client: Redis) -> None:
+    feed = require_feed("subway-gtfs")
+    settings = Settings(
+        _env_file=None,
+        worker_id="integration-worker",
+        mta_subway_api_key="subway-key",
+        cadence_overrides={feed.id: 60.0},
+    )
+    client = httpx.AsyncClient(transport=httpx.MockTransport(fake_mta_handler))
+    static_store = StaticScheduleStore(client, sources=())
+    worker = Worker(
+        settings,
+        client=client,
+        redis=redis_client,
+        feeds=[feed],
+        static_store=static_store,
+        static_refresh_seconds=3600.0,
+        lease_ttl_seconds=2.0,
+        lease_retry_seconds=0.1,
+    )
+
+    async def lease_is_held() -> bool:
+        return bool(await redis_client.get(lease_key(feed.id)))
+
+    stop = asyncio.Event()
+    task = asyncio.create_task(worker.run(stop))
+    try:
+        await wait_for(lease_is_held)
+        assert 0 < await redis_client.pttl(lease_key(feed.id)) <= 2000
+    finally:
+        stop.set()
+        await asyncio.wait_for(task, timeout=5.0)
+        await client.aclose()
+
+    assert await redis_client.get(lease_key(feed.id)) is None
+    next_worker = FeedLease(redis_client, feed.id, "next-worker", ttl_seconds=1.0)
+    assert await next_worker.acquire() is True
