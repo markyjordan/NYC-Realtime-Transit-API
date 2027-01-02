@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Sequence
 import httpx
 from redis.asyncio import Redis
 
-from api.config import Settings
+from api.core.config import Settings
 from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.catalog import FEEDS, FeedSpec
 from api.modules.ingestion.parser import parse

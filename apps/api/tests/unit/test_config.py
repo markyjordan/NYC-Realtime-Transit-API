@@ -1,7 +1,7 @@
 import pytest
 from pydantic import ValidationError
 
-from api.config import Settings
+from api.core.config import Settings
 
 
 def make_settings() -> Settings:

@@ -10,7 +10,7 @@ from enum import StrEnum
 import httpx
 from redis.asyncio import Redis
 
-from api.config import Settings
+from api.core.config import Settings
 from api.modules.ingestion.catalog import (
     FEEDS,
     ApiKeyKind,

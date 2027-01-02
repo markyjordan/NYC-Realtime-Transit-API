@@ -7,7 +7,7 @@ import httpx
 import pytest
 from redis.asyncio import Redis
 
-from api.config import Settings
+from api.core.config import Settings
 from api.modules.ingestion.archive import RawArchive
 from api.modules.ingestion.catalog import require_feed
 from api.modules.ingestion.lease import lease_key
